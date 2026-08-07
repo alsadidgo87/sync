@@ -376,207 +376,76 @@ class FileSystemTool {
         $filesA = $this->getRecursiveFiles( $pathA, $excludes );
         $filesB = is_dir( $pathB ) ? $this->getRecursiveFiles( $pathB, $excludes ) : [];
 
-        $mapA = [];
-        foreach ( $filesA as $p => $i )$mapA[ strtolower( trim( $p ) ) ] = [ 'real' => $p, 'info' => $i ];
-        $mapB = [];
-        foreach ( $filesB as $p => $i )$mapB[ strtolower( trim( $p ) ) ] = [ 'real' => $p, 'info' => $i ];
-
-        $allKeys = array_unique( array_merge( array_keys( $mapA ), array_keys( $mapB ) ) );
-        sort( $allKeys );
+        $pairs = $this->matchFileMaps( $filesA, $filesB );
 
         $result = [];
-        foreach ( $allKeys as $key ) {
-            $inA = isset( $mapA[ $key ] );
-            $inB = isset( $mapB[ $key ] );
-            $itemA = $inA ? $mapA[ $key ] : null;
-            $itemB = $inB ? $mapB[ $key ] : null;
-            $displayPath = $inA ? $itemA[ 'real' ] : $itemB[ 'real' ];
-
-            $status = '';
-            $statusLabel = '';
-            $canDiff = false;
-
-            if ( $inA && $inB ) {
-                $infoA = $itemA[ 'info' ];
-                $infoB = $itemB[ 'info' ];
-                $realPathA = "$pathA/" . $itemA[ 'real' ];
-                $realPathB = "$pathB/" . $itemB[ 'real' ];
-                $nameDiff = ( $itemA[ 'real' ] !== $itemB[ 'real' ] );
-
-                if ( $infoA[ 'size' ] !== $infoB[ 'size' ] ) {
-                    if ( $this->isTextFile( $displayPath ) ) {
-                        if ( $this->textFilesAreIdentical( $realPathA, $realPathB ) ) {
-                            $status = 'identical';
-                        } else {
-                            $status = 'diff_size';
-                            $statusLabel = '📏 Tam. Diferente';
-                            $canDiff = true;
-                        }
-                    } else {
-                        $status = 'diff_size';
-                        $statusLabel = '📏 Tam. Diferente';
-                    }
-                } elseif ( abs( $infoA[ 'mtime' ] - $infoB[ 'mtime' ] ) > 2 ) {
-                    if ( $this->filesBinaryEqual( $realPathA, $realPathB ) ) {
-                        $status = 'identical';
-                    } else {
-                        $status = ( $infoA[ 'mtime' ] > $infoB[ 'mtime' ] ) ? 'newer_a' : 'newer_b';
-                        $statusLabel = ( $infoA[ 'mtime' ] > $infoB[ 'mtime' ] ) ? '📅 A más reciente' : '📅 B más reciente';
-                        if ( $this->isTextFile( $displayPath ) )$canDiff = true;
-                    }
-                } else {
-                    $status = 'identical';
-                }
-
-                if ( $status === 'identical' && $nameDiff ) {
-                    $status = 'diff_name';
-                    $statusLabel = '🔠 Nombre (Case)';
-                }
-
-            } elseif ( $inA ) {
-                $status = 'only_a';
-                $statusLabel = '➕ Solo en A';
-            } else {
-                $status = 'only_b';
-                $statusLabel = '➕ Solo en B';
-            }
-
-            if ( $status === 'identical' ) continue;
-
-            $result[] = [
-                'path' => $this->utf8Msg( $displayPath ),
-                'pathA' => $inA ? $this->utf8Msg( $itemA[ 'real' ] ) : '',
-                'pathB' => $inB ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
-                'status' => $status,
-                'statusLabel' => $statusLabel,
-                'canDiff' => $canDiff,
-                'pathB_Display' => ( $inB && isset( $nameDiff ) && $nameDiff ) ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
-                'sizeA' => $inA ? $this->formatSize( $itemA[ 'info' ][ 'size' ] ) : '-',
-                'dateA' => $inA ? date( 'Y-m-d H:i', $itemA[ 'info' ][ 'mtime' ] ) : '-',
-                'sizeB' => $inB ? $this->formatSize( $itemB[ 'info' ][ 'size' ] ) : '-',
-                'dateB' => $inB ? date( 'Y-m-d H:i', $itemB[ 'info' ][ 'mtime' ] ) : '-',
-            ];
+        foreach ( $pairs as $pair ) {
+            $row = $this->buildComparisonRow( $pair, $pathA, $pathB );
+            if ( $row !== null ) $result[] = $row;
         }
         echo json_encode( [ 'status' => 'success', 'data' => $result ] );
         exit;
     }
 
-
     /**
-     * Prepara un análisis paralelizable. La enumeración se ejecuta una sola vez y
-     * cada lote posterior puede procesarse en una petición PHP independiente.
+     * Empareja dos listas de archivos (rutaRelativa => ['mtime','size']) sin perder
+     * jamás una entrada por colisión de mayúsculas/minúsculas. Primero empareja por
+     * ruta exacta; lo que quede se intenta emparejar por ruta insensible a mayúsculas
+     * SOLO si la coincidencia es inequívoca (un único candidato de cada lado). Todo lo
+     * que no logre emparejarse de forma segura queda como "solo en A" / "solo en B",
+     * nunca se descarta ni se fusiona con otra entrada.
      */
-    private function prepareParallelScan() {
-        $pathA = $this->normalizePath( $_POST[ 'pathA' ] ?? '' );
-        $pathB = $this->normalizePath( $_POST[ 'pathB' ] ?? '' );
+    private function matchFileMaps( array $filesA, array $filesB ): array {
+        $remainingA = $filesA;
+        $remainingB = $filesB;
+        $pairs = [];
 
-        if ( !is_dir( $pathA ) ) throw new Exception( "La Ruta A no existe." );
-
-        $excludes = $this->getRequestExcludes();
-
-        clearstatcache();
-        $filesA = $this->getRecursiveFiles( $pathA, $excludes );
-        $filesB = is_dir( $pathB ) ? $this->getRecursiveFiles( $pathB, $excludes ) : [];
-
-        $mapA = [];
-        foreach ( $filesA as $relative => $info ) {
-            $mapA[ strtolower( trim( $relative ) ) ] = [ 'real' => $relative, 'info' => $info ];
-        }
-        $mapB = [];
-        foreach ( $filesB as $relative => $info ) {
-            $mapB[ strtolower( trim( $relative ) ) ] = [ 'real' => $relative, 'info' => $info ];
+        foreach ( $filesA as $rel => $infoA ) {
+            if ( array_key_exists( $rel, $remainingB ) ) {
+                $pairs[] = [ 'pathA' => $rel, 'pathB' => $rel, 'infoA' => $infoA, 'infoB' => $remainingB[ $rel ] ];
+                unset( $remainingA[ $rel ], $remainingB[ $rel ] );
+            }
         }
 
-        $allKeys = array_values( array_unique( array_merge( array_keys( $mapA ), array_keys( $mapB ) ) ) );
-        sort( $allKeys, SORT_STRING );
-
-        $jobDir = CONFIG_DIR . '/_scan_jobs';
-        if ( !is_dir( $jobDir ) && !mkdir( $jobDir, 0777, true ) && !is_dir( $jobDir ) ) {
-            throw new Exception( 'No se pudo crear el directorio temporal de análisis.' );
-        }
-        $this->cleanupExpiredScanJobs( $jobDir );
-
-        $jobId = bin2hex( random_bytes( 16 ) );
-        $jobFile = $jobDir . '/' . $jobId . '.json';
-        $payload = [
-            'createdAt' => time(),
-            'pathA' => $pathA,
-            'pathB' => $pathB,
-            'mapA' => $mapA,
-            'mapB' => $mapB,
-            'keys' => $allKeys,
-        ];
-
-        $encoded = json_encode( $payload, JSON_UNESCAPED_SLASHES );
-        if ( $encoded === false || file_put_contents( $jobFile, $encoded, LOCK_EX ) === false ) {
-            throw new Exception( 'No se pudo preparar el trabajo de análisis.' );
+        $ciIndexB = [];
+        foreach ( $remainingB as $rel => $info ) {
+            $key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $rel, 'UTF-8' ) : strtolower( $rel );
+            $ciIndexB[ $key ][] = $rel;
         }
 
-        echo json_encode( [
-            'status' => 'success',
-            'jobId' => $jobId,
-            'total' => count( $allKeys ),
-            'filesA' => count( $filesA ),
-            'filesB' => count( $filesB ),
-        ] );
-        exit;
+        foreach ( $remainingA as $rel => $infoA ) {
+            $key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $rel, 'UTF-8' ) : strtolower( $rel );
+            if ( isset( $ciIndexB[ $key ] ) && count( $ciIndexB[ $key ] ) === 1 ) {
+                $relB = $ciIndexB[ $key ][ 0 ];
+                if ( array_key_exists( $relB, $remainingB ) ) {
+                    $pairs[] = [ 'pathA' => $rel, 'pathB' => $relB, 'infoA' => $infoA, 'infoB' => $remainingB[ $relB ] ];
+                    unset( $remainingA[ $rel ], $remainingB[ $relB ] );
+                }
+            }
+        }
+
+        foreach ( $remainingA as $rel => $infoA ) {
+            $pairs[] = [ 'pathA' => $rel, 'pathB' => null, 'infoA' => $infoA, 'infoB' => null ];
+        }
+        foreach ( $remainingB as $rel => $infoB ) {
+            $pairs[] = [ 'pathA' => null, 'pathB' => $rel, 'infoA' => null, 'infoB' => $infoB ];
+        }
+
+        usort( $pairs, static function ( $x, $y ) {
+            return strnatcasecmp( $x[ 'pathA' ] ?? $x[ 'pathB' ], $y[ 'pathA' ] ?? $y[ 'pathB' ] );
+        } );
+
+        return $pairs;
     }
 
-    private function processParallelScanBatch() {
-        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
-        $offset = max( 0, intval( $_POST[ 'offset' ] ?? 0 ) );
-        $limit = min( 250, max( 1, intval( $_POST[ 'limit' ] ?? 50 ) ) );
-        $job = $this->loadParallelScanJob( $jobId );
-
-        $keys = array_slice( $job[ 'keys' ], $offset, $limit );
-        $result = [];
-        foreach ( $keys as $key ) {
-            $item = $this->compareScanEntry( $key, $job[ 'mapA' ], $job[ 'mapB' ], $job[ 'pathA' ], $job[ 'pathB' ] );
-            if ( $item !== null )$result[] = $item;
-        }
-
-        echo json_encode( [
-            'status' => 'success',
-            'data' => $result,
-            'processed' => count( $keys ),
-            'offset' => $offset,
-            'nextOffset' => $offset + count( $keys ),
-            'done' => ( $offset + count( $keys ) ) >= count( $job[ 'keys' ] ),
-        ] );
-        exit;
-    }
-
-    private function finishParallelScan() {
-        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
-        if ( $jobId !== '' )@unlink( CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json' );
-        echo json_encode( [ 'status' => 'success' ] );
-        exit;
-    }
-
-    private function loadParallelScanJob( $jobId ) {
-        if ( strlen( $jobId ) !== 32 ) throw new Exception( 'Identificador de análisis inválido.' );
-        $file = CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json';
-        if ( !is_file( $file ) ) throw new Exception( 'El trabajo de análisis expiró o no existe.' );
-        $job = json_decode( file_get_contents( $file ), true );
-        if ( !is_array( $job ) || !isset( $job[ 'keys' ], $job[ 'mapA' ], $job[ 'mapB' ] ) ) {
-            throw new Exception( 'Trabajo de análisis corrupto.' );
-        }
-        return $job;
-    }
-
-    private function cleanupExpiredScanJobs( $jobDir ) {
-        $expiration = time() - 3600;
-        foreach ( glob( $jobDir . '/*.json' ) ? : [] as $file ) {
-            if ( @filemtime( $file ) < $expiration )@unlink( $file );
-        }
-    }
-
-    private function compareScanEntry( $key, $mapA, $mapB, $pathA, $pathB ) {
-        $inA = isset( $mapA[ $key ] );
-        $inB = isset( $mapB[ $key ] );
-        $itemA = $inA ? $mapA[ $key ] : null;
-        $itemB = $inB ? $mapB[ $key ] : null;
-        $displayPath = $inA ? $itemA[ 'real' ] : $itemB[ 'real' ];
+    private function buildComparisonRow( array $pair, string $pathA, string $pathB ): ?array {
+        $relA = $pair[ 'pathA' ];
+        $relB = $pair[ 'pathB' ];
+        $infoA = $pair[ 'infoA' ];
+        $infoB = $pair[ 'infoB' ];
+        $inA = $relA !== null;
+        $inB = $relB !== null;
+        $displayPath = $inA ? $relA : $relB;
 
         $status = '';
         $statusLabel = '';
@@ -584,11 +453,9 @@ class FileSystemTool {
         $nameDiff = false;
 
         if ( $inA && $inB ) {
-            $infoA = $itemA[ 'info' ];
-            $infoB = $itemB[ 'info' ];
-            $realPathA = $pathA . '/' . $itemA[ 'real' ];
-            $realPathB = $pathB . '/' . $itemB[ 'real' ];
-            $nameDiff = ( $itemA[ 'real' ] !== $itemB[ 'real' ] );
+            $realPathA = $pathA . '/' . $relA;
+            $realPathB = $pathB . '/' . $relB;
+            $nameDiff = ( $relA !== $relB );
 
             if ( $infoA[ 'size' ] !== $infoB[ 'size' ] ) {
                 if ( $this->isTextFile( $displayPath ) && $this->textFilesAreIdentical( $realPathA, $realPathB ) ) {
@@ -626,17 +493,115 @@ class FileSystemTool {
 
         return [
             'path' => $this->utf8Msg( $displayPath ),
-            'pathA' => $inA ? $this->utf8Msg( $itemA[ 'real' ] ) : '',
-            'pathB' => $inB ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
+            'pathA' => $inA ? $this->utf8Msg( $relA ) : '',
+            'pathB' => $inB ? $this->utf8Msg( $relB ) : '',
             'status' => $status,
             'statusLabel' => $statusLabel,
             'canDiff' => $canDiff,
-            'pathB_Display' => ( $inB && $nameDiff ) ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
-            'sizeA' => $inA ? $this->formatSize( $itemA[ 'info' ][ 'size' ] ) : '-',
-            'dateA' => $inA ? date( 'Y-m-d H:i', $itemA[ 'info' ][ 'mtime' ] ) : '-',
-            'sizeB' => $inB ? $this->formatSize( $itemB[ 'info' ][ 'size' ] ) : '-',
-            'dateB' => $inB ? date( 'Y-m-d H:i', $itemB[ 'info' ][ 'mtime' ] ) : '-',
+            'pathB_Display' => ( $inB && $nameDiff ) ? $this->utf8Msg( $relB ) : '',
+            'sizeA' => $inA ? $this->formatSize( $infoA[ 'size' ] ) : '-',
+            'dateA' => $inA ? date( 'Y-m-d H:i', $infoA[ 'mtime' ] ) : '-',
+            'sizeB' => $inB ? $this->formatSize( $infoB[ 'size' ] ) : '-',
+            'dateB' => $inB ? date( 'Y-m-d H:i', $infoB[ 'mtime' ] ) : '-',
         ];
+    }
+
+
+    /**
+     * Prepara un análisis paralelizable. La enumeración se ejecuta una sola vez y
+     * cada lote posterior puede procesarse en una petición PHP independiente.
+     */
+    private function prepareParallelScan() {
+        $pathA = $this->normalizePath( $_POST[ 'pathA' ] ?? '' );
+        $pathB = $this->normalizePath( $_POST[ 'pathB' ] ?? '' );
+
+        if ( !is_dir( $pathA ) ) throw new Exception( "La Ruta A no existe." );
+
+        $excludes = $this->getRequestExcludes();
+
+        clearstatcache();
+        $filesA = $this->getRecursiveFiles( $pathA, $excludes );
+        $filesB = is_dir( $pathB ) ? $this->getRecursiveFiles( $pathB, $excludes ) : [];
+
+        $pairs = $this->matchFileMaps( $filesA, $filesB );
+
+        $jobDir = CONFIG_DIR . '/_scan_jobs';
+        if ( !is_dir( $jobDir ) && !mkdir( $jobDir, 0777, true ) && !is_dir( $jobDir ) ) {
+            throw new Exception( 'No se pudo crear el directorio temporal de análisis.' );
+        }
+        $this->cleanupExpiredScanJobs( $jobDir );
+
+        $jobId = bin2hex( random_bytes( 16 ) );
+        $jobFile = $jobDir . '/' . $jobId . '.json';
+        $payload = [
+            'createdAt' => time(),
+            'pathA' => $pathA,
+            'pathB' => $pathB,
+            'pairs' => $pairs,
+        ];
+
+        $encoded = json_encode( $payload, JSON_UNESCAPED_SLASHES );
+        if ( $encoded === false || file_put_contents( $jobFile, $encoded, LOCK_EX ) === false ) {
+            throw new Exception( 'No se pudo preparar el trabajo de análisis.' );
+        }
+
+        echo json_encode( [
+            'status' => 'success',
+            'jobId' => $jobId,
+            'total' => count( $pairs ),
+            'filesA' => count( $filesA ),
+            'filesB' => count( $filesB ),
+        ] );
+        exit;
+    }
+
+    private function processParallelScanBatch() {
+        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
+        $offset = max( 0, intval( $_POST[ 'offset' ] ?? 0 ) );
+        $limit = min( 250, max( 1, intval( $_POST[ 'limit' ] ?? 50 ) ) );
+        $job = $this->loadParallelScanJob( $jobId );
+
+        $pairs = array_slice( $job[ 'pairs' ], $offset, $limit );
+        $result = [];
+        foreach ( $pairs as $pair ) {
+            $row = $this->buildComparisonRow( $pair, $job[ 'pathA' ], $job[ 'pathB' ] );
+            if ( $row !== null )$result[] = $row;
+        }
+
+        echo json_encode( [
+            'status' => 'success',
+            'data' => $result,
+            'processed' => count( $pairs ),
+            'offset' => $offset,
+            'nextOffset' => $offset + count( $pairs ),
+            'done' => ( $offset + count( $pairs ) ) >= count( $job[ 'pairs' ] ),
+        ] );
+        exit;
+    }
+
+    private function finishParallelScan() {
+        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
+        if ( $jobId !== '' )@unlink( CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json' );
+        echo json_encode( [ 'status' => 'success' ] );
+        exit;
+    }
+
+    private function loadParallelScanJob( $jobId ) {
+        if ( strlen( $jobId ) !== 32 ) throw new Exception( 'Identificador de análisis inválido.' );
+        $file = CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json';
+        if ( !is_file( $file ) ) throw new Exception( 'El trabajo de análisis expiró o no existe.' );
+        $job = json_decode( file_get_contents( $file ), true );
+        if ( !is_array( $job ) || !isset( $job[ 'pairs' ], $job[ 'pathA' ], $job[ 'pathB' ] ) ) {
+            throw new Exception( 'Trabajo de análisis corrupto.' );
+        }
+        return $job;
+    }
+
+    private function cleanupExpiredScanJobs( $jobDir ) {
+        $expiration = time() - 3600;
+        foreach ( glob( $jobDir . '/*.json' ) ? : [] as $file ) {
+            if ( @filemtime( $file ) < $expiration )@unlink( $file );
+        }
     }
 
     // --- DIFF GENERATOR ---
@@ -1208,12 +1173,16 @@ class FileSystemTool {
         if ($direction === 'a_to_b') {
             $sourceRel = $relPathA !== '' ? $relPathA : $relPathB;
             $destRel = $sourceRel;
+            // Si B tiene el mismo archivo bajo otro nombre (solo mayúsculas/minúsculas
+            // distintas), hay que retirarlo tras la copia para no dejar dos copias vivas.
+            $staleDestRel = ($relPathB !== '' && $relPathB !== $destRel) ? $relPathB : null;
             $source = $this->joinPath($baseA, $sourceRel);
             $dest = $this->joinPath($baseB, $destRel);
             $destRoot = $baseB;
         } else {
             $sourceRel = $relPathB !== '' ? $relPathB : $relPathA;
             $destRel = $sourceRel;
+            $staleDestRel = ($relPathA !== '' && $relPathA !== $destRel) ? $relPathA : null;
             $source = $this->joinPath($baseB, $sourceRel);
             $dest = $this->joinPath($baseA, $destRel);
             $destRoot = $baseA;
@@ -1234,6 +1203,24 @@ class FileSystemTool {
             throw new Exception(($backupPath !== '' ? 'El respaldo quedó intacto. ' : '') . $e->getMessage(), 0, $e);
         }
 
+        // La copia principal ya se confirmó; ahora se retira de forma segura el
+        // archivo con el nombre viejo (respaldándolo primero) para que no quede
+        // duplicado junto al recién copiado.
+        $staleCaseCleaned = false;
+        if ($staleDestRel !== null) {
+            $staleDest = $this->joinPath($destRoot, $staleDestRel);
+            if (is_file($staleDest) && !is_link($staleDest) && !$this->pathsReferToSameFile($staleDest, $dest)) {
+                try {
+                    $this->createVerifiedBackup($staleDest, $destRoot, $staleDestRel);
+                    @unlink($staleDest);
+                    $staleCaseCleaned = true;
+                } catch (Throwable $e) {
+                    // No se aborta la respuesta: la copia principal ya es válida y verificada.
+                    // El archivo con el nombre viejo queda intacto para revisión manual.
+                }
+            }
+        }
+
         $this->sendJson([
             'status' => 'success',
             'message' => 'OK',
@@ -1241,6 +1228,7 @@ class FileSystemTool {
             'bytes' => $copyInfo['bytes'],
             'sha256' => $copyInfo['sha256'],
             'backupCreated' => $backupPath !== '',
+            'staleCaseCleaned' => $staleCaseCleaned,
         ]);
     }
 
