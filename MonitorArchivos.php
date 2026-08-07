@@ -1351,40 +1351,165 @@ if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' ) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
 <title>SyncMaster v4.5 - Monitor en Vivo (Optimo)</title>
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 <style>
 :root {
---bg:#1e1e1e;
---panel:#252526;
---text:#cccccc;
---accent:#007acc;
---border:#3e3e42;
---warn:#d68910;
---danger:#a31515;
---success:#4ec9b0;
+	/* Color: superficies */
+	--bg: #17181a;
+	--panel: #1e1f22;
+	--surface: #232529;
+	--surface-hover: #2a2d31;
+	--surface-2: #2c2f34;
+	--border: #34373c;
+	--border-strong: #454951;
+
+	/* Color: texto */
+	--text: #dcdee1;
+	--text-muted: #9aa0a6;
+	--text-dim: #6c7178;
+
+	/* Color: marca y estado */
+	--accent: #0969da;
+	--accent-hover: #2681e6;
+	--accent-soft: rgba(9, 105, 218, .16);
+	--warn: #d68910;
+	--warn-soft: rgba(214, 137, 16, .16);
+	--danger: #c0392b;
+	--danger-hover: #d9483a;
+	--danger-soft: rgba(192, 57, 43, .16);
+	--success: #4ec9b0;
+	--success-soft: rgba(78, 201, 176, .14);
+
+	/* Espaciado */
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 24px;
+	--space-6: 32px;
+
+	/* Forma */
+	--radius-sm: 4px;
+	--radius-md: 8px;
+	--radius-lg: 12px;
+	--radius-pill: 999px;
+
+	/* Elevación */
+	--shadow-sm: 0 1px 2px rgba(0,0,0,.35);
+	--shadow-md: 0 8px 24px rgba(0,0,0,.35);
+	--shadow-lg: 0 24px 64px rgba(0,0,0,.55);
+
+	/* Tipografía */
+	--font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+
+	--transition: .16s ease;
 }
-* {
+
+/* --- BASE --- */
+*, *::before, *::after {
 	box-sizing: border-box;
+}
+html {
+	color-scheme: dark;
 }
 body {
 	margin: 0;
-	font-family: 'Segoe UI', sans-serif;
-	background: var(--bg);
+	font-family: var(--font-sans);
+	background: linear-gradient(180deg, #1a1b1e 0%, #151618 100%);
 	color: var(--text);
 	height: 100vh;
 	display: flex;
 	flex-direction: column;
-	font-size: 14px;
+	font-size: 13px;
+	line-height: 1.45;
+	-webkit-font-smoothing: antialiased;
 }
+h1, h2, h3 {
+	font-family: var(--font-sans);
+	color: #fff;
+}
+::selection {
+	background: var(--accent-soft);
+	color: #fff;
+}
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0,0,0,0);
+	white-space: nowrap;
+	border: 0;
+}
+/* Scrollbars */
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--border-strong) transparent;
+}
+*::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+*::-webkit-scrollbar-track {
+	background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+	background: var(--border-strong);
+	border-radius: var(--radius-pill);
+	border: 2px solid var(--panel);
+}
+*::-webkit-scrollbar-thumb:hover {
+	background: #565a62;
+}
+
+/* --- LAYOUT --- */
 header {
+	min-height: 56px;
 	padding: 10px 20px;
-	background: #333;
+	background: rgba(30, 31, 34, .96);
+	backdrop-filter: blur(10px);
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	border-bottom: 1px solid var(--border);
+	box-shadow: var(--shadow-sm);
 	gap: 15px;
+	position: relative;
+	z-index: 20;
+}
+.app-title {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.app-title i {
+	color: var(--accent);
+}
+.app-title h1 {
+	margin: 0;
+	font-size: 1.05rem;
+	font-weight: 700;
+	letter-spacing: -.01em;
+}
+.app-badge {
+	font-size: 10.5px;
+	font-weight: 600;
+	padding: 2px 8px;
+	border-radius: var(--radius-pill);
+	background: var(--surface);
+	color: var(--text-muted);
+	border: 1px solid var(--border);
+}
+.header-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
 }
 .container {
 	display: flex;
@@ -1392,10 +1517,11 @@ header {
 	overflow: hidden;
 }
 .sidebar {
-	width: 350px;
+	width: 320px;
+	flex-shrink: 0;
 	background: var(--panel);
 	border-right: 1px solid var(--border);
-	padding: 15px;
+	padding: var(--space-3);
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
@@ -1405,162 +1531,539 @@ header {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
+	min-width: 0;
 }
+
+/* --- CARDS (sidebar sections) --- */
+.side-card {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	padding: var(--space-3);
+	margin-bottom: var(--space-3);
+	box-shadow: var(--shadow-sm);
+}
+.side-card--flush {
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+}
+.side-card__title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: .05em;
+	color: var(--text-muted);
+	margin: 0 0 var(--space-3);
+}
+.field-group {
+	margin-bottom: var(--space-3);
+}
+.field-group:last-child {
+	margin-bottom: 0;
+}
+.field-row {
+	display: flex;
+	gap: var(--space-2);
+	align-items: center;
+	margin-bottom: var(--space-3);
+}
+.field-row > select,
+.field-row > input {
+	margin-bottom: 0;
+}
+
+/* --- FORMS --- */
 input[type="text"], select {
 	width: 100%;
-	padding: 8px;
-	background: #3c3c3c;
-	border: 1px solid var(--border);
+	padding: 9px 10px;
+	background: var(--surface-2);
+	border: 1px solid var(--border-strong);
 	color: #fff;
-	border-radius: 3px;
-	margin-bottom: 10px;
+	border-radius: var(--radius-sm);
+	margin-bottom: var(--space-3);
+	font-size: 12.5px;
+	font-family: inherit;
+}
+input[type="text"]::placeholder {
+	color: var(--text-dim);
+}
+input[type="checkbox"] {
+	width: 15px;
+	height: 15px;
+	accent-color: var(--accent);
+	cursor: pointer;
 }
 label {
 	display: block;
-	margin-bottom: 5px;
-	font-weight: bold;
-	font-size: 12px;
+	margin-bottom: 6px;
+	font-weight: 600;
+	font-size: 11.5px;
+	color: var(--text-muted);
 }
+
+/* --- BUTTONS --- */
 button {
 	cursor: pointer;
-	padding: 8px 12px;
-	border: none;
-	border-radius: 3px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 8px 14px;
+	border: 1px solid rgba(255,255,255,.08);
+	border-radius: var(--radius-sm);
 	background: var(--accent);
-	color: white;
+	color: #fff;
+	font-family: inherit;
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 1.2;
+	white-space: nowrap;
 }
 button:hover {
-	opacity: 0.9;
+	background: var(--accent-hover);
+}
+button:active {
+	transform: translateY(1px);
+}
+button:disabled {
+	opacity: .5;
+	cursor: not-allowed;
+	transform: none;
 }
 button.secondary {
-	background: #444;
+	background: var(--surface-2);
+	border-color: var(--border-strong);
+	color: var(--text);
+}
+button.secondary:hover {
+	background: var(--surface-hover);
+	border-color: #565a62;
 }
 button.danger {
 	background: var(--danger);
 }
+button.danger:hover {
+	background: var(--danger-hover);
+}
 button.btn-sm {
-	padding: 4px 8px;
+	padding: 5px 10px;
 	font-size: 11px;
 }
+button.btn-icon {
+	padding: 8px;
+	width: 34px;
+	flex-shrink: 0;
+}
+button.btn-block {
+	width: 100%;
+}
+button.btn-lg {
+	padding: 11px 16px;
+	font-size: 13px;
+	letter-spacing: .02em;
+}
+button, input, select {
+	transition: background var(--transition), border-color var(--transition), box-shadow var(--transition), transform .08s ease, color var(--transition);
+}
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 3px var(--accent-soft);
+	border-color: var(--accent);
+}
+
+/* --- TAGS (exclusiones) --- */
 .tag-container {
-	background: #3c3c3c;
+	background: var(--surface-2);
 	border: 1px solid var(--border);
-	padding: 5px;
+	border-radius: var(--radius-sm);
+	padding: 6px;
 	display: flex;
 	flex-wrap: wrap;
-	gap: 5px;
-	min-height: 30px;
-	margin-bottom: 5px;
-    max-height: 200px;
-    overflow: auto
+	gap: 6px;
+	min-height: 34px;
+	margin-bottom: 6px;
+	max-height: 200px;
+	overflow: auto;
 }
 .tag {
-	background: #444;
-	padding: 2px 8px;
-	border-radius: 10px;
+	background: var(--surface-hover);
+	border: 1px solid var(--border-strong);
+	padding: 3px 6px 3px 10px;
+	border-radius: var(--radius-pill);
 	font-size: 11px;
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: 6px;
+}
+.tag i {
+	width: 16px;
+	height: 16px;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	color: var(--text-muted);
+}
+.tag i:hover {
+	background: var(--danger-soft);
+	color: #ff8f80;
 }
 .tag.global {
-	background: var(--warn);
-	color: #000;
+	background: var(--warn-soft);
+	border-color: rgba(214,137,16,.4);
+	color: #f0c869;
 }
-.file-list-header {
-	padding: 10px;
-	background: #252526;
+.tag.global i {
+	color: #f0c869;
+}
+
+/* --- COLLAPSIBLE --- */
+.collapsible-header {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	padding: 10px var(--space-3);
+	cursor: pointer;
+	border-radius: var(--radius-sm);
+	margin-bottom: var(--space-2);
+	font-size: 12.5px;
+	font-weight: 600;
+	user-select: none;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+.collapsible-header:hover {
+	background: var(--surface-hover);
+}
+.collapsible-header i.fa-chevron-down {
+	transition: transform .18s ease;
+	color: var(--text-muted);
+}
+.collapsible-header.is-open i.fa-chevron-down {
+	transform: rotate(180deg);
+}
+.collapsible-content {
+	display: none;
+	padding: var(--space-2) 2px 2px;
+	margin-bottom: var(--space-3);
+}
+
+/* --- TOOLBAR --- */
+.toolbar {
+	padding: 10px var(--space-4);
+	background: var(--panel);
+	display: flex;
+	gap: 10px;
+	align-items: center;
 	border-bottom: 1px solid var(--border);
+	flex-wrap: wrap;
+}
+.toolbar input[type="text"], .toolbar select {
+	margin-bottom: 0;
+	width: auto;
+}
+.toolbar-summary {
+	display: flex;
+	gap: 7px;
+	align-items: center;
+	flex-wrap: wrap;
+	margin-left: 4px;
+}
+.summary-chip {
+	padding: 4px 10px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-pill);
+	background: var(--surface);
+	color: var(--text-muted);
+	font-size: 11px;
+}
+.summary-chip strong {
+	color: #fff;
+}
+#selIndicator {
+	font-size: 11px;
+	color: var(--success);
+	margin-left: 6px;
+	display: none;
+}
+
+/* --- LISTA DE ARCHIVOS --- */
+.file-list-header {
+	position: sticky;
+	top: 0;
+	z-index: 8;
+	padding: 9px 12px;
+	background: var(--panel);
+	border-bottom: 1px solid var(--border);
+	box-shadow: 0 1px 0 var(--border);
 	display: grid;
-	grid-template-columns: 40px 3fr 1.3fr 0.6fr 0.6fr 0.9fr 0.9fr 230px;
-	font-weight: bold;
-	gap: 5px;
+	grid-template-columns: 40px 3fr 1.3fr .6fr .6fr .9fr .9fr 230px;
+	font-weight: 700;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: .03em;
+	color: var(--text-muted);
+	gap: 8px;
+}
+.file-list-header > div[role="button"] {
+	cursor: pointer;
+	border-radius: var(--radius-sm);
+}
+.file-list-header > div[role="button"]:hover {
+	color: #fff;
 }
 .file-list {
 	overflow-y: auto;
 	flex: 1;
+	background: var(--bg);
 }
 .file-row {
 	display: grid;
-	grid-template-columns: 40px 3fr 1.3fr 0.6fr 0.6fr 0.9fr 0.9fr 230px;
-	padding: 6px 10px;
+	grid-template-columns: 40px 3fr 1.3fr .6fr .6fr .9fr .9fr 230px;
+	padding: 8px 12px;
 	border-bottom: 1px solid var(--border);
 	align-items: center;
-	gap: 5px;
+	gap: 8px;
+	min-height: 44px;
+	content-visibility: auto;
+	contain-intrinsic-size: 44px;
+}
+.file-row:nth-child(even) {
+	background: rgba(255,255,255,.012);
 }
 .file-row:hover {
-	background: #2a2d2e;
+	background: var(--surface-hover);
 }
-.status-diff_size {
-	color: #ce9178;
+.file-row .file-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #eceef0;
+	font-size: 12.5px;
 }
-.status-newer_a {
-	color: #4ec9b0;
-}
-.status-diff_name {
-	color: #dcdcaa;
-	font-style: italic;
-}
-#selIndicator {
+.status-badge {
+	display: inline-flex;
+	max-width: 100%;
+	padding: 3px 8px;
+	border-radius: var(--radius-pill);
+	background: var(--surface);
+	border: 1px solid var(--border);
 	font-size: 11px;
-	color: #4ec9b0;
-	margin-left: 10px;
-	display: none;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
-/* MODAL */
+.status-diff_size { color: #e9a37c; }
+.status-newer_a, .status-newer_b { color: var(--success); }
+.status-only_a, .status-only_b { color: #e0c47e; }
+.status-diff_name { color: #dcdcaa; font-style: italic; }
+
+.empty-state {
+	display: grid;
+	place-items: center;
+	min-height: 260px;
+	color: var(--text-muted);
+	text-align: center;
+	padding: 30px;
+}
+.empty-state i {
+	font-size: 30px;
+	margin-bottom: 12px;
+	color: var(--text-dim);
+}
+
+/* --- MONITOR EN VIVO --- */
+.monitor-btn {
+	background: var(--surface);
+	border: 1px solid var(--border-strong);
+	color: var(--text-muted);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 14px;
+	border-radius: var(--radius-pill);
+	font-size: 12px;
+	font-weight: 600;
+}
+.monitor-btn:hover {
+	background: var(--surface-hover);
+}
+.monitor-btn.active {
+	background: var(--success-soft);
+	border-color: rgba(78,201,176,.5);
+	color: var(--success);
+}
+.monitor-dot {
+	width: 8px;
+	height: 8px;
+	background: var(--text-dim);
+	border-radius: 50%;
+	display: inline-block;
+}
+.monitor-btn.active .monitor-dot {
+	background: var(--success);
+	box-shadow: 0 0 6px var(--success);
+	animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+	0% { opacity: 1; }
+	50% { opacity: .4; }
+	100% { opacity: 1; }
+}
+
+/* --- ANALISIS EN VIVO --- */
+.scan-live {
+	display: none;
+	position: relative;
+	padding: 9px 14px;
+	background: linear-gradient(180deg, #1c2a35 0%, #182430 100%);
+	border-bottom: 1px solid var(--border);
+	gap: 12px;
+	align-items: center;
+}
+.scan-live.active {
+	display: flex;
+}
+.scan-live .scan-progress {
+	flex: 1;
+	height: 7px;
+	background: rgba(0,0,0,.35);
+	border-radius: var(--radius-pill);
+	overflow: hidden;
+}
+.scan-live .scan-progress > div {
+	height: 100%;
+	width: 0;
+	background: var(--accent);
+	transition: width .12s linear;
+}
+.scan-live small {
+	min-width: 220px;
+	color: #bcdcf5;
+	font-size: 12px;
+}
+
+/* --- MODALES --- */
 .modal {
 	display: none;
 	position: fixed;
 	z-index: 1000;
-	left: 0;
-	top: 0;
-	width: 100%;
-	height: 100%;
+	inset: 0;
 	overflow: auto;
-	background-color: rgba(0,0,0,0.8);
+	background-color: rgba(10,11,12,.72);
+	backdrop-filter: blur(2px);
 }
 .modal-content {
-	background-color: #1e1e1e;
-	margin: 2% auto;
+	background-color: var(--panel);
+	margin: 2.5% auto;
 	padding: 0;
-	border: 1px solid #444;
+	border: 1px solid var(--border);
 	width: 95%;
 	height: 90%;
 	display: flex;
 	flex-direction: column;
-	border-radius: 4px;
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow-lg);
+	overflow: hidden;
 }
 .modal-header {
-	padding: 10px 15px;
-	background: #252526;
+	padding: 12px 18px;
+	background: var(--surface);
 	border-bottom: 1px solid var(--border);
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
+	gap: 16px;
+	flex-wrap: wrap;
+}
+.modal-header h3 {
+	margin: 0;
+	font-size: 1rem;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.modal-header-left {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	flex-wrap: wrap;
 }
 .modal-body {
 	padding: 0;
 	flex: 1;
 	overflow: auto;
-	background: #1e1e1e;
+	background: var(--bg);
 }
-.close {
-	color: #aaa;
-	float: right;
-	font-size: 28px;
-	font-weight: bold;
+.modal-check-label {
+	margin: 0;
+	font-weight: 500;
+	font-size: 12.5px;
+	color: var(--text-muted);
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	cursor: pointer;
 }
-/* DIFF TABLE */
+.modal-close {
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: transparent;
+	border: 1px solid transparent;
+	color: var(--text-muted);
+	font-size: 18px;
+	padding: 0;
+}
+.modal-close:hover {
+	background: var(--surface-hover);
+	color: #fff;
+	border-color: var(--border-strong);
+}
+
+/* --- LEYENDA DIFF --- */
+.diff-legend {
+	display: flex;
+	gap: 16px;
+	align-items: center;
+	flex-wrap: wrap;
+	padding: 8px 18px;
+	background: var(--surface);
+	border-bottom: 1px solid var(--border);
+	font-size: 11px;
+	color: var(--text-muted);
+}
+.diff-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.diff-legend i {
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+	display: inline-block;
+}
+.diff-legend .sw-del { background: #b32d2d; }
+.diff-legend .sw-add { background: #2e7d32; }
+.diff-legend .sw-mod { background: #8a7a1e; }
+
+/* --- TABLA DIFF --- */
 .diff-table {
 	width: 100%;
 	border-collapse: collapse;
-	font-family: 'Consolas', 'Monaco', monospace;
+	font-family: var(--font-mono);
 	font-size: 12px;
 	table-layout: fixed;
 }
 .diff-table th {
-	background: #252526;
+	background: var(--surface);
 	color: #ddd;
 	padding: 8px;
 	text-align: left;
@@ -1572,7 +2075,7 @@ button.btn-sm {
 .diff-table td {
 	padding: 0 4px;
 	vertical-align: top;
-	border-bottom: 1px solid #2a2a2a;
+	border-bottom: 1px solid #26282b;
 	word-wrap: break-word;
 	white-space: pre-wrap;
 }
@@ -1584,132 +2087,103 @@ button.btn-sm {
 .line-num {
 	display: inline-block;
 	width: 30px;
-	color: #555;
+	color: #565a62;
 	text-align: right;
 	margin-right: 5px;
 	user-select: none;
 	border-right: 1px solid #333;
 	padding-right: 4px;
 }
-.diff-del {
-	background: rgba(100, 20, 20, 0.3);
-}
-.diff-add {
-	background: rgba(20, 100, 20, 0.3);
-}
-.diff-mod {
-	background: rgba(100, 100, 20, 0.1);
-}
+.diff-del { background: rgba(179, 45, 45, .18); }
+.diff-add { background: rgba(46, 125, 50, .18); }
+.diff-mod { background: rgba(138, 122, 30, .12); }
 .diff-del-text {
 	background-color: #751818;
 	color: #ffa3a3;
-	text-decoration: none;
 	border: 1px solid #b32d2d;
+	border-radius: 2px;
 }
 .diff-add-text {
 	background-color: #1b5e20;
 	color: #a3ffb5;
-	text-decoration: none;
 	border: 1px solid #2e7d32;
+	border-radius: 2px;
 }
 .btn-diff {
-	background: #0e639c;
-	margin-left: 5px;
+	background: var(--accent);
 }
-/* BACKUP MANAGER STYLES */
+
+/* --- GESTOR DE RESPALDOS --- */
 .backup-tabs {
 	display: flex;
-	background: #333;
+	background: var(--surface);
 	border-bottom: 1px solid var(--border);
 }
 .backup-tab {
 	flex: 1;
 	text-align: center;
-	padding: 10px;
+	padding: 11px;
 	cursor: pointer;
-	background: #333;
-	color: #888;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 12.5px;
+	font-weight: 600;
 	border-bottom: 2px solid transparent;
 }
+.backup-tab:hover {
+	color: var(--text);
+}
 .backup-tab.active {
-	background: #252526;
+	background: var(--panel);
 	color: #fff;
 	border-bottom: 2px solid var(--accent);
-	font-weight: bold;
+}
+.backup-toolbar {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 15px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	padding: 10px 12px;
+	border-radius: var(--radius-sm);
+}
+.backup-toolbar span {
+	font-size: 12px;
+	color: var(--text-muted);
+}
+.backup-toolbar code {
+	color: var(--text);
+	background: var(--surface-2);
+	padding: 2px 6px;
+	border-radius: var(--radius-sm);
 }
 .backup-table {
 	width: 100%;
 	border-collapse: collapse;
+	font-size: 12.5px;
 }
-.backup-table th, .backup-table td {
+.backup-table th {
 	text-align: left;
 	padding: 8px;
-	border-bottom: 1px solid #333;
+	color: var(--text-muted);
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: .03em;
+	border-bottom: 1px solid var(--border);
 }
-.backup-table tr:hover {
-	background: #2a2d2e;
-}
-.collapsible-header {
-	background: #383838;
+.backup-table td {
+	text-align: left;
 	padding: 8px;
-	cursor: pointer;
-	border-radius: 3px;
-	margin-bottom: 5px;
-	font-size: 13px;
-	user-select: none;
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
+	border-bottom: 1px solid var(--border);
 }
-.collapsible-header:hover {
-	background: #444;
+.backup-table tr:hover td {
+	background: var(--surface-hover);
 }
-.collapsible-content {
-	display: none;
-	padding-left: 5px;
-	border-left: 2px solid #444;
-	margin-bottom: 15px;
-}
-/* LIVE MONITOR TOGGLE */
-.monitor-btn {
-	background: #333;
-	border: 1px solid #555;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 6px 12px;
-	border-radius: 20px;
-	font-size: 12px;
-	transition: 0.3s;
-}
-.monitor-btn.active {
-	background: #1b2e20;
-	border-color: #2e7d32;
-	color: #4ec9b0;
-}
-.monitor-dot {
-	width: 8px;
-	height: 8px;
-	background: #555;
-	border-radius: 50%;
-}
-.monitor-btn.active .monitor-dot {
-	background: #4ec9b0;
-	box-shadow: 0 0 5px #4ec9b0;
-	animation: pulse 1.5s infinite;
-}
-@keyframes pulse {
-0% {
-opacity:1;
-}
-50% {
-opacity:0.4;
-}
-100% {
-opacity:1;
-}
-}
-/* CONTENEDOR DE NOTIFICACIONES */
+
+/* --- NOTIFICACIONES --- */
 .toast-panel {
 	position: fixed;
 	right: 20px;
@@ -1726,8 +2200,8 @@ opacity:1;
 	pointer-events: none;
 	background: rgba(24,24,24,.94);
 	border: 1px solid var(--border);
-	border-radius: 8px;
-	box-shadow: 0 10px 28px rgba(0,0,0,.55);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-md);
 	backdrop-filter: blur(8px);
 	animation: toastContainerIn .2s ease-out;
 }
@@ -1738,22 +2212,16 @@ opacity:1;
 	padding: 12px 38px 12px 14px;
 	overflow: hidden;
 	pointer-events: auto;
-	background: #333;
-	border: 1px solid #474747;
+	background: var(--surface);
+	border: 1px solid var(--border-strong);
 	border-left: 4px solid var(--accent);
-	border-radius: 5px;
+	border-radius: var(--radius-sm);
 	box-shadow: 0 4px 12px rgba(0,0,0,.35);
 	animation: slideIn .25s ease-out;
 }
-.toast.success {
-	border-left-color: var(--success);
-}
-.toast.warn {
-	border-left-color: var(--warn);
-}
-.toast.error {
-	border-left-color: var(--danger);
-}
+.toast.success { border-left-color: var(--success); }
+.toast.warn { border-left-color: var(--warn); }
+.toast.error { border-left-color: var(--danger); }
 .toast-title {
 	display: block;
 	margin-bottom: 4px;
@@ -1779,6 +2247,7 @@ opacity:1;
 	place-items: center;
 	color: #bbb;
 	background: transparent;
+	border: none;
 	border-radius: 50%;
 	font-size: 16px;
 	line-height: 1;
@@ -1792,8 +2261,8 @@ opacity:1;
 	height: 6px;
 	margin-top: 10px;
 	overflow: hidden;
-	background: #222;
-	border-radius: 3px;
+	background: rgba(0,0,0,.35);
+	border-radius: var(--radius-sm);
 }
 .progress-bar-fill {
 	width: 0%;
@@ -1805,120 +2274,86 @@ opacity:1;
 	animation: slideOut .2s ease-in forwards;
 }
 @keyframes toastContainerIn {
-from {
-opacity:0;
-transform:translateY(12px);
-}
-to {
-opacity:1;
-transform:translateY(0);
-}
+	from { opacity: 0; transform: translateY(12px); }
+	to { opacity: 1; transform: translateY(0); }
 }
 @keyframes slideIn {
-from {
-opacity:0;
-transform:translateX(35px);
-}
-to {
-opacity:1;
-transform:translateX(0);
-}
+	from { opacity: 0; transform: translateX(35px); }
+	to { opacity: 1; transform: translateX(0); }
 }
 @keyframes slideOut {
-to {
-opacity:0;
-transform:translateX(35px);
-max-height:0;
-margin:0;
-padding-top:0;
-padding-bottom:0;
-}
-}
-.scan-live {
-	display: none;
-	padding: 8px 12px;
-	background: #202a33;
-	border-bottom: 1px solid var(--border);
-	gap: 10px;
-	align-items: center;
-}
-.scan-live.active {
-	display: flex;
-}
-.scan-live .scan-progress {
-	flex: 1;
-	height: 7px;
-	background: #111;
-	border-radius: 4px;
-	overflow: hidden;
-}
-.scan-live .scan-progress > div {
-	height: 100%;
-	width: 0;
-	background: var(--accent);
-	transition: width .12s linear;
-}
-.scan-live small {
-	min-width: 220px;
-	color: #b9d8ef;
+	to { opacity: 0; transform: translateX(35px); max-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; }
 }
 
-/* UX 2026: jerarquía visual, foco accesible y densidad adaptable */
-:root{--panel2:#202124;--surface:#2b2d31;--surface2:#32353b;--muted:#9aa0a6;--radius:8px;--shadow:0 10px 30px rgba(0,0,0,.28)}
-body{font-size:13px;background:linear-gradient(180deg,#1b1c1f 0,#17181a 100%)}
-header{min-height:54px;padding:9px 16px;background:rgba(37,39,43,.96);backdrop-filter:blur(10px);box-shadow:0 1px 0 rgba(255,255,255,.03)}
-.sidebar{width:330px;padding:12px;background:#202124}
-.sidebar>div:first-child{box-shadow:var(--shadow);border:1px solid #3a3d42!important}
-button,input,select{transition:border-color .16s ease,box-shadow .16s ease,background .16s ease,transform .08s ease}
-button{border:1px solid rgba(255,255,255,.08);font-weight:600}
-button:active{transform:translateY(1px)}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(0,122,204,.28);border-color:#268bd2}
-input[type="text"],select{border-radius:6px;background:#2f3136;border-color:#45484f}
-.file-list-header{position:sticky;top:0;z-index:8;background:#24262a;box-shadow:0 1px 0 #3e3e42}
-.file-row{min-height:42px;content-visibility:auto;contain-intrinsic-size:42px;background:rgba(255,255,255,.005)}
-.file-row:nth-child(even){background:rgba(255,255,255,.015)}
-.file-row:hover{background:#292d32}
-.file-row .file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e3e6e8}
-.status-badge{display:inline-flex;max-width:100%;padding:3px 7px;border-radius:999px;background:#30343a;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.status-only_a,.status-only_b{color:#d7ba7d}.status-newer_b{color:#82aaff}
-.toolbar-summary{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-left:4px}
-.summary-chip{padding:4px 8px;border:1px solid #41454c;border-radius:999px;background:#25282d;color:#bfc5cc;font-size:11px}
-.summary-chip strong{color:#fff}
-.empty-state{display:grid;place-items:center;min-height:240px;color:#9299a2;text-align:center;padding:30px}
-.empty-state i{font-size:28px;margin-bottom:10px;color:#5a636e}
-.modal-content{border-radius:10px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.55)}
-.scan-live{position:relative;background:#1f2933}
-@media(max-width:1100px){.sidebar{width:290px}.file-list-header,.file-row{grid-template-columns:38px minmax(220px,3fr) 1.2fr .7fr .7fr 1fr 1fr 190px}.file-list-header>div:nth-child(6),.file-list-header>div:nth-child(7),.file-row>div:nth-child(6),.file-row>div:nth-child(7){display:none}}
-@media(max-width:760px){body{height:auto;min-height:100vh}.container{display:block;overflow:visible}.sidebar{width:100%;border-right:0;border-bottom:1px solid var(--border)}.main-content{min-height:65vh}.file-list-header{display:none}.file-row{grid-template-columns:32px 1fr;gap:6px;padding:10px}.file-row>div:nth-child(n+3){grid-column:2}.file-row>div:nth-child(4),.file-row>div:nth-child(5),.file-row>div:nth-child(6),.file-row>div:nth-child(7){display:none}}
+/* --- RESPONSIVE --- */
+@media (max-width: 1100px) {
+	.sidebar { width: 280px; }
+	.file-list-header, .file-row {
+		grid-template-columns: 38px minmax(220px,3fr) 1.2fr .7fr .7fr 1fr 1fr 190px;
+	}
+	.file-list-header > div:nth-child(6), .file-list-header > div:nth-child(7),
+	.file-row > div:nth-child(6), .file-row > div:nth-child(7) { display: none; }
+}
+@media (max-width: 760px) {
+	body { height: auto; min-height: 100vh; }
+	.container { display: block; overflow: visible; }
+	.sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+	.main-content { min-height: 65vh; }
+	.file-list-header { display: none; }
+	.file-row { grid-template-columns: 32px 1fr; gap: 6px; padding: 10px; }
+	.file-row > div:nth-child(n+3) { grid-column: 2; }
+	.file-row > div:nth-child(4), .file-row > div:nth-child(5),
+	.file-row > div:nth-child(6), .file-row > div:nth-child(7) { display: none; }
+	.toolbar { padding: 10px; }
+	.toolbar input[type="text"], .toolbar select { width: 100%; }
+	.modal-content { width: 100%; height: 100%; margin: 0; border-radius: 0; }
+}
 
+/* Respeta la preferencia del sistema de reducir animaciones */
+@media (prefers-reduced-motion: reduce) {
+	*, *::before, *::after {
+		animation-duration: .001ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: .001ms !important;
+	}
+}
 </style>
 </head>
 <body>
-<div id="diffModal" class="modal">
+<div id="diffModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="diffTitle">
   <div class="modal-content">
     <div class="modal-header">
-      <div style="display:flex; align-items:center; gap:20px;">
-        <h3 id="diffTitle" style="margin:0">Comparación de Archivos</h3>
-        <label style="margin:0; font-weight:normal; display:flex; align-items:center; cursor:pointer;">
-          <input type="checkbox" id="showOnlyDiffs" onchange="toggleDiffView()" style="width:auto; margin:0 5px 0 0;">
-          👁️ Ver solo cambios </label>
+      <div class="modal-header-left">
+        <h3 id="diffTitle"><i class="fas fa-code-compare" aria-hidden="true"></i> Comparación de Archivos</h3>
+        <label class="modal-check-label" for="showOnlyDiffs">
+          <input type="checkbox" id="showOnlyDiffs" onchange="toggleDiffView()">
+          👁️ Ver solo cambios
+        </label>
       </div>
-      <span class="close" onclick="closeDiffModal()">&times;</span> </div>
+      <button type="button" class="modal-close" onclick="closeDiffModal()" aria-label="Cerrar comparación">&times;</button>
+    </div>
+    <div class="diff-legend">
+      <span><i class="sw-del" aria-hidden="true"></i> Eliminado</span>
+      <span><i class="sw-add" aria-hidden="true"></i> Agregado</span>
+      <span><i class="sw-mod" aria-hidden="true"></i> Modificado</span>
+    </div>
     <div id="diffOutput" class="modal-body"></div>
   </div>
 </div>
-<div id="backupModal" class="modal">
+<div id="backupModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
   <div class="modal-content" style="width:80%; height:80%;">
     <div class="modal-header">
-      <h3 style="margin:0"><i class="fas fa-history"></i> Gestor de Respaldos</h3>
-      <span class="close" onclick="$('#backupModal').hide()">&times;</span> </div>
-    <div class="backup-tabs">
-      <div class="backup-tab active" id="tabA" onclick="switchBackupTarget('A')">Respaldos en Ruta A</div>
-      <div class="backup-tab" id="tabB" onclick="switchBackupTarget('B')">Respaldos en Ruta B</div>
+      <h3 id="backupTitle"><i class="fas fa-history" aria-hidden="true"></i> Gestor de Respaldos</h3>
+      <button type="button" class="modal-close" onclick="$('#backupModal').hide()" aria-label="Cerrar gestor de respaldos">&times;</button>
+    </div>
+    <div class="backup-tabs" role="tablist">
+      <div class="backup-tab active" id="tabA" role="tab" tabindex="0" aria-selected="true" onclick="switchBackupTarget('A')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchBackupTarget('A');}">Respaldos en Ruta A</div>
+      <div class="backup-tab" id="tabB" role="tab" tabindex="0" aria-selected="false" onclick="switchBackupTarget('B')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchBackupTarget('B');}">Respaldos en Ruta B</div>
     </div>
     <div class="modal-body" style="padding:15px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; background:#252526; padding:10px; border-radius:3px;"> <span style="font-size:12px; color:#aaa;">Ubicación: <code id="lblBackupPath"></code></span>
-        <button onclick="cleanupBackups()" class="danger btn-sm"><i class="fas fa-trash-alt"></i> 🧹 Limpiar > 14 días</button>
+      <div class="backup-toolbar">
+        <span>Ubicación: <code id="lblBackupPath"></code></span>
+        <button onclick="cleanupBackups()" class="danger btn-sm" type="button"><i class="fas fa-trash-alt" aria-hidden="true"></i> Limpiar &gt; 14 días</button>
       </div>
       <table class="backup-table">
         <thead>
@@ -1935,64 +2370,80 @@ input[type="text"],select{border-radius:6px;background:#2f3136;border-color:#454
     </div>
   </div>
 </div>
-<header> <i class="fas fa-sync fa-lg" style="color:#007acc;"></i>
-  <h1 style="margin:0; font-size:1.2rem; flex:1;">SyncMaster v4.5</h1>
-  <button id="btnMonitor" class="monitor-btn" onclick="toggleMonitor()">
-  <div class="monitor-dot"></div>
-  <span>Monitor: <b id="lblMonitor">OFF</b></span> </button>
-  <button onclick="openBackupManager()" class="secondary"><i class="fas fa-box-open"></i> Ver Respaldos</button>
+<header>
+  <div class="app-title">
+    <i class="fas fa-sync fa-lg" aria-hidden="true"></i>
+    <h1>SyncMaster</h1>
+    <span class="app-badge">v4.5</span>
+  </div>
+  <div class="header-actions">
+    <button id="btnMonitor" class="monitor-btn" type="button" onclick="toggleMonitor()" aria-pressed="false">
+      <span class="monitor-dot" aria-hidden="true"></span>
+      <span>Monitor: <b id="lblMonitor">OFF</b></span>
+    </button>
+    <button onclick="openBackupManager()" class="secondary" type="button"><i class="fas fa-box-open" aria-hidden="true"></i> Ver Respaldos</button>
+  </div>
 </header>
 <div class="container">
   <div class="sidebar">
-    <div style="background:#2d2d30; padding:10px; border-radius:4px; margin-bottom:15px;">
-      <label><i class="fas fa-save"></i> Perfil</label>
-      <div style="display:flex; gap:5px; margin-bottom:10px;">
-        <select id="configSelect" onchange="loadProfile()" style="margin:0;">
+    <div class="side-card">
+      <div class="side-card__title"><i class="fas fa-sliders" aria-hidden="true"></i> Perfil</div>
+      <div class="field-row">
+        <select id="configSelect" onchange="loadProfile()" aria-label="Seleccionar perfil guardado">
           <option value="">-- Nuevo --</option>
         </select>
-        <button onclick="deleteProfile()" class="danger"><i class="fas fa-trash"></i></button>
+        <button onclick="deleteProfile()" class="danger btn-icon" type="button" title="Eliminar perfil" aria-label="Eliminar perfil"><i class="fas fa-trash" aria-hidden="true"></i></button>
       </div>
-      <label>Origen (A)</label>
-      <input type="text" id="pathA">
-      <label>Destino (B)</label>
-      <input type="text" id="pathB">
-      <div style="display:flex; gap:5px; margin-top:5px;">
-        <input type="text" id="configName" placeholder="Nombre Perfil" style="margin:0;">
-        <button onclick="saveProfile()" class="secondary"><i class="fas fa-save"></i> Guardar</button>
+      <div class="field-group">
+        <label for="pathA">Origen (A)</label>
+        <input type="text" id="pathA" placeholder="/ruta/al/origen" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field-group">
+        <label for="pathB">Destino (B)</label>
+        <input type="text" id="pathB" placeholder="/ruta/al/destino" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field-row" style="margin-bottom:0;">
+        <input type="text" id="configName" placeholder="Nombre del perfil" autocomplete="off" aria-label="Nombre del perfil a guardar">
+        <button onclick="saveProfile()" class="secondary" type="button"><i class="fas fa-save" aria-hidden="true"></i> Guardar</button>
       </div>
     </div>
-    <div class="collapsible-header" onclick="$('#excludesPanel').slideToggle()"> <span><i class="fas fa-filter"></i> Config. Exclusiones</span> <i class="fas fa-chevron-down"></i> </div>
-    <div id="excludesPanel" class="collapsible-content">
-      <label>Exclusiones Globales</label>
-      <div class="tag-container" id="globalTagList"></div>
-      <input type="text" class="smart-input" placeholder="*.log, DocumentosPension6#.php, reporte3@.txt..." data-type="global">
-      <button onclick="saveGlobalExcludes()" class="btn-sm secondary" style="margin-bottom:15px;">Guardar Globales</button>
-      <label>Exclusiones Perfil</label>
-      <div class="tag-container" id="profileTagList"></div>
-      <input type="text" class="smart-input" placeholder="Ej.: *.tmp, archivo6#.php, modulo3@.js" data-type="profile">
+    <div class="side-card side-card--flush">
+      <div class="collapsible-header" role="button" tabindex="0" aria-expanded="false" aria-controls="excludesPanel" onclick="toggleCollapsible(this,'excludesPanel')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleCollapsible(this,'excludesPanel');}">
+        <span><i class="fas fa-filter" aria-hidden="true"></i> Config. Exclusiones</span>
+        <i class="fas fa-chevron-down" aria-hidden="true"></i>
+      </div>
+      <div id="excludesPanel" class="collapsible-content">
+        <label id="globalExcludesLabel">Exclusiones Globales</label>
+        <div class="tag-container" id="globalTagList" role="list" aria-labelledby="globalExcludesLabel"></div>
+        <input type="text" class="smart-input" placeholder="*.log, DocumentosPension6#.php, reporte3@.txt..." data-type="global" aria-label="Agregar patrón de exclusión global">
+        <button onclick="saveGlobalExcludes()" class="btn-sm secondary" type="button" style="margin-bottom:var(--space-4)">Guardar Globales</button>
+        <label id="profileExcludesLabel">Exclusiones Perfil</label>
+        <div class="tag-container" id="profileTagList" role="list" aria-labelledby="profileExcludesLabel"></div>
+        <input type="text" class="smart-input" placeholder="Ej.: *.tmp, archivo6#.php, modulo3@.js" data-type="profile" aria-label="Agregar patrón de exclusión del perfil">
+      </div>
     </div>
     <div style="flex:1;"></div>
-    <button onclick="startScan(false)" style="width:100%; padding:12px; margin-top:10px; font-weight:bold;">ANALIZAR</button>
+    <button onclick="startScan(false)" class="btn-block btn-lg" type="button"><i class="fas fa-magnifying-glass" aria-hidden="true"></i> ANALIZAR</button>
   </div>
   <div class="main-content">
-    <div style="padding:10px; background:#2d2d30; display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--border); flex-wrap:wrap;">
-      <input type="text" id="filterName" onkeyup="updateView()" placeholder="Filtrar nombre..." style="width:150px; margin:0;">
-      <select id="filterStatus" onchange="updateView()" style="width:190px; margin:0;">
+    <div class="toolbar">
+      <input type="text" id="filterName" onkeyup="updateView()" placeholder="Filtrar nombre..." style="width:170px;" aria-label="Filtrar por nombre de archivo">
+      <select id="filterStatus" onchange="updateView()" style="width:190px;" aria-label="Filtrar por estado">
         <option value="all">Estado: Todos</option>
       </select>
-      <select id="filterSelection" onchange="updateView()" style="width:130px; margin:0;">
+      <select id="filterSelection" onchange="updateView()" style="width:150px;" aria-label="Filtrar por selección">
         <option value="all">Todo (Sel/No)</option>
         <option value="selected">Solo Selecc.</option>
         <option value="unselected">Solo No Selecc.</option>
       </select>
       <div class="toolbar-summary" id="toolbarSummary"></div>
       <span style="flex:1;"></span>
-      <button onclick="addSelectedToExcludes()" class="btn-sm danger" title="Excluir seleccionados"><i class="fas fa-ban"></i> Excluir Sel.</button>
-      <span id="selIndicator"><i class="fas fa-check"></i></span>
-      <button onclick="syncSelected('a_to_b')" class="btn-sm">A &rarr; B</button>
-      <button onclick="syncSelected('b_to_a')" class="btn-sm secondary">B &rarr; A</button>
+      <button onclick="addSelectedToExcludes()" class="btn-sm danger" type="button" title="Excluir seleccionados"><i class="fas fa-ban" aria-hidden="true"></i> Excluir Sel.</button>
+      <span id="selIndicator"><i class="fas fa-check" aria-hidden="true"></i> Guardado</span>
+      <button onclick="syncSelected('a_to_b')" class="btn-sm" type="button">A &rarr; B</button>
+      <button onclick="syncSelected('b_to_a')" class="btn-sm secondary" type="button">B &rarr; A</button>
     </div>
-    <div id="scanLive" class="scan-live" aria-live="polite"> <i class="fas fa-cogs fa-spin"></i> <small id="scanLiveText">Preparando análisis...</small>
+    <div id="scanLive" class="scan-live" aria-live="polite"> <i class="fas fa-cogs fa-spin" aria-hidden="true"></i> <small id="scanLiveText">Preparando análisis...</small>
       <div class="scan-progress">
         <div id="scanLiveFill"></div>
       </div>
@@ -2000,15 +2451,15 @@ input[type="text"],select{border-radius:6px;background:#2f3136;border-color:#454
     </div>
     <div class="file-list-header">
       <div style="text-align:center;">
-        <input type="checkbox" id="selectAll">
+        <input type="checkbox" id="selectAll" aria-label="Seleccionar todos los archivos visibles">
       </div>
-      <div onclick="sort('path')" style="cursor:pointer;">Archivo</div>
-      <div onclick="sort('statusLabel')" style="cursor:pointer;">Estado</div>
+      <div role="button" tabindex="0" onclick="sort('path')" onkeydown="if(event.key==='Enter'){sort('path')}">Archivo</div>
+      <div role="button" tabindex="0" onclick="sort('statusLabel')" onkeydown="if(event.key==='Enter'){sort('statusLabel')}">Estado</div>
       <div>Tam A</div>
       <div>Tam B</div>
       <div>Fecha A</div>
       <div>Fecha B</div>
-      <div>Accion</div>
+      <div>Acción</div>
     </div>
     <div id="results" class="file-list"></div>
   </div>
@@ -2167,7 +2618,20 @@ $(document).ready(() => {
     $(document).on('change', '.chk', function() { this.checked ? selected.add(this.value) : selected.delete(this.value); triggerSelectionSave(); updateSummary($('#results .file-row').length); if($('#filterSelection').val()!=='all') updateView(true); });
     $('#selectAll').change(function() { const c=this.checked; $('#results .chk').each(function(){ this.checked=c; c ? selected.add(this.value) : selected.delete(this.value); }); triggerSelectionSave(); updateSummary($('#results .file-row').length); if($('#filterSelection').val()!=='all') updateView(true); });
     window.onclick = function(event) { if (event.target == document.getElementById('diffModal')) closeDiffModal(); if (event.target == document.getElementById('backupModal')) $('#backupModal').hide(); }
+    $(document).on('keydown', function(e) {
+        if (e.key !== 'Escape') return;
+        if ($('#diffModal').is(':visible')) closeDiffModal();
+        else if ($('#backupModal').is(':visible')) $('#backupModal').hide();
+    });
 });
+
+function toggleCollapsible(headerEl, panelId) {
+    const $panel = $('#' + panelId);
+    const wasOpen = $panel.is(':visible');
+    $panel.stop(true, true).slideToggle(180);
+    headerEl.setAttribute('aria-expanded', String(!wasOpen));
+    headerEl.classList.toggle('is-open', !wasOpen);
+}
 
 function processInput(input, overrideVal = null) {
     const raw = overrideVal !== null ? overrideVal : input.value;
@@ -2215,14 +2679,14 @@ function run(action, data, cb, silent = false, onError = null) {
 function toggleMonitor() {
     isMonitoring = !isMonitoring;
     if(isMonitoring) {
-        $('#btnMonitor').addClass('active'); $('#lblMonitor').text('ON');
-        startScan(true); 
+        $('#btnMonitor').addClass('active').attr('aria-pressed', 'true'); $('#lblMonitor').text('ON');
+        startScan(true);
         monitorInterval = setInterval(() => {
             if($('#diffModal').is(':visible') || $('#backupModal').is(':visible') || activeScan || bulkSyncState) return;
             startScan(true);
-        }, 3000); 
+        }, 3000);
     } else {
-        $('#btnMonitor').removeClass('active'); $('#lblMonitor').text('OFF');
+        $('#btnMonitor').removeClass('active').attr('aria-pressed', 'false'); $('#lblMonitor').text('OFF');
         clearInterval(monitorInterval);
     }
 }
@@ -2409,7 +2873,8 @@ function openBackupManager() {
 }
 function switchBackupTarget(target) {
     currentBackupTarget = target;
-    $('.backup-tab').removeClass('active'); $('#tab' + target).addClass('active');
+    $('.backup-tab').removeClass('active').attr('aria-selected', 'false');
+    $('#tab' + target).addClass('active').attr('aria-selected', 'true');
     $('#lblBackupPath').text((target === 'A' ? $('#pathA').val() : $('#pathB').val()) + '/RESPALDO');
     $('#backupListBody').html('<tr><td colspan="4">Cargando...</td></tr>');
     run('list_backups', {pathA:$('#pathA').val(), pathB:$('#pathB').val(), target}, res => {
