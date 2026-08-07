@@ -5,7 +5,6 @@
  * PHP 8.0+ | jQuery | CSS3
  */
 // --- CONFIGURACIÓN ---
-ini_set( 'display_errors', 1 );
 error_reporting( E_ALL );
 ini_set( 'display_errors', 0 );
 ini_set( 'max_execution_time', 600 );
@@ -16,8 +15,25 @@ header( 'Content-Type: text/html; charset=utf-8' );
 define( 'BASE_DIR', __DIR__ );
 define( 'CONFIG_DIR', BASE_DIR . '/_configs' );
 define( 'GLOBAL_EXCLUDES_FILE', CONFIG_DIR . '/global_excludes.json' );
+define( 'AUTH_FILE', CONFIG_DIR . '/auth.json' );
 
-if ( !is_dir( CONFIG_DIR ) )mkdir( CONFIG_DIR, 0777, true );
+if ( !is_dir( CONFIG_DIR ) )mkdir( CONFIG_DIR, 0770, true );
+
+// --- SESIÓN / AUTENTICACIÓN ---
+// Todas las acciones (salvo 'setup_auth' y 'login') exigen una sesión autenticada
+// y un token CSRF válido. Las rutas A/B se validan además contra una lista blanca
+// de directorios permitidos configurada en AUTH_FILE (ver FileSystemTool::assertPathAllowed).
+$__isHttps = ( !empty( $_SERVER[ 'HTTPS' ] ) && $_SERVER[ 'HTTPS' ] !== 'off' )
+    || ( ( $_SERVER[ 'HTTP_X_FORWARDED_PROTO' ] ?? '' ) === 'https' );
+session_name( 'SMSESSID' );
+session_set_cookie_params( [
+    'lifetime' => 0,
+    'path' => '/',
+    'httponly' => true,
+    'samesite' => 'Strict',
+    'secure' => $__isHttps,
+] );
+session_start();
 
 // --- BACKEND ---
 
@@ -30,7 +46,30 @@ class FileSystemTool {
         $action = $_POST[ 'action' ] ?? '';
 
         try {
+            if ( $action === 'setup_auth' ) { $this->setupAuth(); return; }
+            if ( $action === 'login' ) { $this->login(); return; }
+
+            if ( !self::isAuthConfigured() ) {
+                $this->sendJson( [ 'status' => 'error', 'message' => 'La seguridad del servidor aún no está configurada. Recarga la página.' ], 403 );
+            }
+            if ( empty( $_SESSION[ 'sm_auth' ] ) ) {
+                $this->sendJson( [ 'status' => 'error', 'message' => 'Sesión no autenticada. Vuelve a iniciar sesión.' ], 401 );
+            }
+            if ( $action === 'logout' ) { $this->logout(); return; }
+            if ( !hash_equals( (string)( $_SESSION[ 'csrf' ] ?? '' ), (string)( $_POST[ 'csrf' ] ?? '' ) ) ) {
+                $this->sendJson( [ 'status' => 'error', 'message' => 'Token de seguridad inválido. Recarga la página e intenta de nuevo.' ], 403 );
+            }
+
             switch ( $action ) {
+                case 'change_password':
+                    $this->changePassword();
+                    break;
+                case 'get_security_info':
+                    $this->getSecurityInfo();
+                    break;
+                case 'update_allowed_roots':
+                    $this->updateAllowedRoots();
+                    break;
                 case 'scan':
                     $this->scanDirectories();
                     break;
@@ -87,6 +126,264 @@ class FileSystemTool {
                 'status' => 'error',
                 'message' => $this->utf8Msg($e->getMessage()),
             ], 500);
+        }
+    }
+
+    // --- AUTENTICACIÓN Y RESTRICCIÓN DE RUTAS ---
+
+    public static function isAuthConfigured(): bool {
+        return is_file( AUTH_FILE );
+    }
+
+    private static function renderAuthShell( string $title, string $bodyHtml, string $script ): void {
+        ?><!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= htmlspecialchars( $title, ENT_QUOTES, 'UTF-8' ) ?> · SyncMaster</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:#12151c; color:#e6e8ee; font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+  .card { width:min(420px,92vw); background:#1a1e28; border:1px solid #2a2f3d; border-radius:12px; padding:28px 26px; box-shadow:0 20px 60px rgba(0,0,0,.4); }
+  .card h1 { font-size:1.15rem; margin:0 0 4px; display:flex; align-items:center; gap:8px; }
+  .card p.sub { margin:0 0 20px; color:#98a1b3; font-size:.88rem; }
+  label { display:block; font-size:.82rem; margin:14px 0 6px; color:#c3c9d6; }
+  input[type=password], input[type=text], textarea { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #333a4a; background:#12151c; color:#e6e8ee; font-size:.92rem; font-family:inherit; }
+  textarea { min-height:90px; resize:vertical; font-family:ui-monospace,Consolas,monospace; font-size:.82rem; }
+  button { width:100%; margin-top:20px; padding:11px; border:none; border-radius:8px; background:#4f7cff; color:#fff; font-size:.95rem; font-weight:600; cursor:pointer; }
+  button:hover { background:#3f68e6; }
+  button:disabled { opacity:.6; cursor:default; }
+  .msg { margin-top:14px; font-size:.85rem; padding:10px 12px; border-radius:8px; display:none; }
+  .msg.error { display:block; background:#3a1c22; color:#ff9aa8; border:1px solid #5c2733; }
+  .hint { font-size:.76rem; color:#7a8296; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="card">
+<?= $bodyHtml ?>
+<div class="msg error" id="authMsg"></div>
+</div>
+<script>
+function authPost(action, data) {
+    const body = new URLSearchParams(Object.assign({ action }, data));
+    return fetch('', { method: 'POST', body, credentials: 'same-origin' }).then(r => r.json());
+}
+<?= $script ?>
+</script>
+</body>
+</html>
+<?php
+    }
+
+    public static function renderSetupPage(): void {
+        $body = '<h1>🔒 Configuración inicial</h1>'
+              . '<p class="sub">Define la contraseña de acceso y los directorios que esta herramienta podrá leer/escribir. Esto solo se pide una vez.</p>'
+              . '<form id="setupForm">'
+              . '<label for="password">Contraseña (mínimo 10 caracteres)</label>'
+              . '<input type="password" id="password" autocomplete="new-password" required minlength="10">'
+              . '<label for="allowedRoots">Directorios permitidos (uno por línea)</label>'
+              . '<textarea id="allowedRoots" placeholder="/var/www/origen&#10;/var/www/destino" required></textarea>'
+              . '<div class="hint">Solo se podrán analizar/copiar/restaurar archivos dentro de estas rutas o sus subcarpetas.</div>'
+              . '<button type="submit">Guardar y entrar</button>'
+              . '</form>';
+        $script = <<<'JS'
+document.getElementById('setupForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    authPost('setup_auth', { password: document.getElementById('password').value, allowedRoots: document.getElementById('allowedRoots').value })
+        .then(res => {
+            if (res.status === 'success') { location.reload(); return; }
+            btn.disabled = false;
+            const m = document.getElementById('authMsg'); m.textContent = res.message || 'Error desconocido.'; m.style.display = 'block';
+        })
+        .catch(() => { btn.disabled = false; const m = document.getElementById('authMsg'); m.textContent = 'Fallo de red.'; m.style.display = 'block'; });
+});
+JS;
+        self::renderAuthShell( 'Configuración inicial', $body, $script );
+    }
+
+    public static function renderLoginPage(): void {
+        $body = '<h1>🔒 SyncMaster</h1>'
+              . '<p class="sub">Ingresa la contraseña para continuar.</p>'
+              . '<form id="loginForm">'
+              . '<label for="password">Contraseña</label>'
+              . '<input type="password" id="password" autocomplete="current-password" autofocus required>'
+              . '<button type="submit">Entrar</button>'
+              . '</form>';
+        $script = <<<'JS'
+document.getElementById('loginForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    authPost('login', { password: document.getElementById('password').value })
+        .then(res => {
+            if (res.status === 'success') { location.reload(); return; }
+            btn.disabled = false;
+            const m = document.getElementById('authMsg'); m.textContent = res.message || 'Error desconocido.'; m.style.display = 'block';
+        })
+        .catch(() => { btn.disabled = false; const m = document.getElementById('authMsg'); m.textContent = 'Fallo de red.'; m.style.display = 'block'; });
+});
+JS;
+        self::renderAuthShell( 'Iniciar sesión', $body, $script );
+    }
+
+    private static function readAuthFile(): array {
+        if ( !is_file( AUTH_FILE ) ) return [];
+        $data = json_decode( (string)@file_get_contents( AUTH_FILE ), true );
+        return is_array( $data ) ? $data : [];
+    }
+
+    /**
+     * Configuración inicial (contraseña + directorios permitidos). Solo puede
+     * ejecutarse una vez: si AUTH_FILE ya existe, se rechaza para impedir que
+     * alguien reconfigure la seguridad sin sesión autenticada.
+     */
+    private function setupAuth(): void {
+        if ( self::isAuthConfigured() ) {
+            $this->sendJson( [ 'status' => 'error', 'message' => 'La seguridad ya fue configurada.' ], 403 );
+        }
+
+        $password = (string)( $_POST[ 'password' ] ?? '' );
+        if ( strlen( $password ) < 10 ) {
+            throw new Exception( 'La contraseña debe tener al menos 10 caracteres.' );
+        }
+
+        $roots = $this->parseRootsList( $_POST[ 'allowedRoots' ] ?? '' );
+        if ( empty( $roots ) ) {
+            throw new Exception( 'Debes indicar al menos un directorio permitido.' );
+        }
+
+        $this->atomicWriteJson( AUTH_FILE, [
+            'passwordHash' => password_hash( $password, PASSWORD_DEFAULT ),
+            'allowedRoots' => $roots,
+        ] );
+        @chmod( AUTH_FILE, 0600 );
+
+        session_regenerate_id( true );
+        $_SESSION[ 'sm_auth' ] = true;
+        $_SESSION[ 'csrf' ] = bin2hex( random_bytes( 32 ) );
+        $this->sendJson( [ 'status' => 'success', 'csrf' => $_SESSION[ 'csrf' ] ] );
+    }
+
+    private function login(): void {
+        if ( !self::isAuthConfigured() ) {
+            $this->sendJson( [ 'status' => 'error', 'message' => 'La seguridad del servidor aún no está configurada.' ], 403 );
+        }
+
+        $auth = self::readAuthFile();
+        $password = (string)( $_POST[ 'password' ] ?? '' );
+
+        if ( $password === '' || !password_verify( $password, (string)( $auth[ 'passwordHash' ] ?? '' ) ) ) {
+            usleep( 400000 ); // Frena intentos de fuerza bruta sin bloquear la cuenta.
+            $this->sendJson( [ 'status' => 'error', 'message' => 'Contraseña incorrecta.' ], 401 );
+        }
+
+        session_regenerate_id( true );
+        $_SESSION[ 'sm_auth' ] = true;
+        $_SESSION[ 'csrf' ] = bin2hex( random_bytes( 32 ) );
+        $this->sendJson( [ 'status' => 'success', 'csrf' => $_SESSION[ 'csrf' ] ] );
+    }
+
+    private function logout(): void {
+        $_SESSION = [];
+        session_destroy();
+        $this->sendJson( [ 'status' => 'success' ] );
+    }
+
+    private function changePassword(): void {
+        $auth = self::readAuthFile();
+        $current = (string)( $_POST[ 'currentPassword' ] ?? '' );
+        $new = (string)( $_POST[ 'newPassword' ] ?? '' );
+
+        if ( !password_verify( $current, (string)( $auth[ 'passwordHash' ] ?? '' ) ) ) {
+            throw new Exception( 'La contraseña actual no es correcta.' );
+        }
+        if ( strlen( $new ) < 10 ) {
+            throw new Exception( 'La nueva contraseña debe tener al menos 10 caracteres.' );
+        }
+
+        $auth[ 'passwordHash' ] = password_hash( $new, PASSWORD_DEFAULT );
+        $this->atomicWriteJson( AUTH_FILE, $auth );
+        $this->sendJson( [ 'status' => 'success' ] );
+    }
+
+    private function getSecurityInfo(): void {
+        $auth = self::readAuthFile();
+        $this->sendJson( [
+            'status' => 'success',
+            'allowedRoots' => is_array( $auth[ 'allowedRoots' ] ?? null ) ? array_values( $auth[ 'allowedRoots' ] ) : [],
+        ] );
+    }
+
+    private function updateAllowedRoots(): void {
+        $auth = self::readAuthFile();
+        $roots = $this->parseRootsList( $_POST[ 'allowedRoots' ] ?? '' );
+        if ( empty( $roots ) ) throw new Exception( 'Debes indicar al menos un directorio permitido.' );
+
+        $auth[ 'allowedRoots' ] = $roots;
+        $this->atomicWriteJson( AUTH_FILE, $auth );
+        self::$allowedRootsCache = null;
+        $this->sendJson( [ 'status' => 'success', 'allowedRoots' => $roots ] );
+    }
+
+    /** Convierte un textarea (una ruta por línea) en una lista de directorios existentes y normalizados. */
+    private function parseRootsList( $raw ): array {
+        $lines = preg_split( '/\r\n|\r|\n/', (string)$raw ) ?: [];
+        $roots = [];
+        foreach ( $lines as $line ) {
+            $line = $this->normalizePath( $line );
+            if ( $line === '' ) continue;
+            if ( !is_dir( $line ) ) throw new Exception( "El directorio no existe o no es accesible: {$line}" );
+            $real = @realpath( $line );
+            $roots[] = $real !== false ? str_replace( '\\', '/', $real ) : $line;
+        }
+        return array_values( array_unique( $roots ) );
+    }
+
+    private static ?array $allowedRootsCache = null;
+
+    private function getAllowedRoots(): array {
+        if ( self::$allowedRootsCache !== null ) return self::$allowedRootsCache;
+        $auth = self::readAuthFile();
+        $roots = is_array( $auth[ 'allowedRoots' ] ?? null ) ? $auth[ 'allowedRoots' ] : [];
+        return self::$allowedRootsCache = array_values( array_filter( array_map(
+            fn( $r ) => $this->normalizePath( (string)$r ),
+            $roots
+        ) ) );
+    }
+
+    private function isPathWithinAllowedRoots( string $path ): bool {
+        $roots = $this->getAllowedRoots();
+        if ( empty( $roots ) ) return false; // Denegar por defecto si no hay lista blanca.
+
+        $normalized = $this->normalizePath( $path );
+        if ( $normalized === '' ) return false;
+        $real = @realpath( $normalized );
+        $candidate = $real !== false ? str_replace( '\\', '/', $real ) : $normalized;
+        $caseInsensitive = DIRECTORY_SEPARATOR === '\\';
+
+        foreach ( $roots as $root ) {
+            $realRoot = @realpath( $root );
+            $rootNorm = $realRoot !== false ? str_replace( '\\', '/', $realRoot ) : $root;
+            if ( $rootNorm === '' ) continue;
+
+            if ( $caseInsensitive ) {
+                if ( strcasecmp( $candidate, $rootNorm ) === 0 || stripos( $candidate, $rootNorm . '/' ) === 0 ) return true;
+            } else {
+                if ( $candidate === $rootNorm || strpos( $candidate, $rootNorm . '/' ) === 0 ) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Debe llamarse con toda ruta base (pathA/pathB/root) recibida del cliente antes de tocar el filesystem. */
+    private function assertPathAllowed( string $path, string $label ): void {
+        if ( $path === '' ) return;
+        if ( !$this->isPathWithinAllowedRoots( $path ) ) {
+            throw new Exception( "{$label} no está dentro de los directorios permitidos por el servidor." );
         }
     }
 
@@ -366,6 +663,8 @@ class FileSystemTool {
     private function scanDirectories() {
         $pathA = $this->normalizePath( $_POST[ 'pathA' ] );
         $pathB = $this->normalizePath( $_POST[ 'pathB' ] );
+        $this->assertPathAllowed( $pathA, 'La Ruta A' );
+        $this->assertPathAllowed( $pathB, 'La Ruta B' );
 
         $excludes = $this->getRequestExcludes();
 
@@ -376,207 +675,76 @@ class FileSystemTool {
         $filesA = $this->getRecursiveFiles( $pathA, $excludes );
         $filesB = is_dir( $pathB ) ? $this->getRecursiveFiles( $pathB, $excludes ) : [];
 
-        $mapA = [];
-        foreach ( $filesA as $p => $i )$mapA[ strtolower( trim( $p ) ) ] = [ 'real' => $p, 'info' => $i ];
-        $mapB = [];
-        foreach ( $filesB as $p => $i )$mapB[ strtolower( trim( $p ) ) ] = [ 'real' => $p, 'info' => $i ];
-
-        $allKeys = array_unique( array_merge( array_keys( $mapA ), array_keys( $mapB ) ) );
-        sort( $allKeys );
+        $pairs = $this->matchFileMaps( $filesA, $filesB );
 
         $result = [];
-        foreach ( $allKeys as $key ) {
-            $inA = isset( $mapA[ $key ] );
-            $inB = isset( $mapB[ $key ] );
-            $itemA = $inA ? $mapA[ $key ] : null;
-            $itemB = $inB ? $mapB[ $key ] : null;
-            $displayPath = $inA ? $itemA[ 'real' ] : $itemB[ 'real' ];
-
-            $status = '';
-            $statusLabel = '';
-            $canDiff = false;
-
-            if ( $inA && $inB ) {
-                $infoA = $itemA[ 'info' ];
-                $infoB = $itemB[ 'info' ];
-                $realPathA = "$pathA/" . $itemA[ 'real' ];
-                $realPathB = "$pathB/" . $itemB[ 'real' ];
-                $nameDiff = ( $itemA[ 'real' ] !== $itemB[ 'real' ] );
-
-                if ( $infoA[ 'size' ] !== $infoB[ 'size' ] ) {
-                    if ( $this->isTextFile( $displayPath ) ) {
-                        if ( $this->textFilesAreIdentical( $realPathA, $realPathB ) ) {
-                            $status = 'identical';
-                        } else {
-                            $status = 'diff_size';
-                            $statusLabel = '📏 Tam. Diferente';
-                            $canDiff = true;
-                        }
-                    } else {
-                        $status = 'diff_size';
-                        $statusLabel = '📏 Tam. Diferente';
-                    }
-                } elseif ( abs( $infoA[ 'mtime' ] - $infoB[ 'mtime' ] ) > 2 ) {
-                    if ( $this->filesBinaryEqual( $realPathA, $realPathB ) ) {
-                        $status = 'identical';
-                    } else {
-                        $status = ( $infoA[ 'mtime' ] > $infoB[ 'mtime' ] ) ? 'newer_a' : 'newer_b';
-                        $statusLabel = ( $infoA[ 'mtime' ] > $infoB[ 'mtime' ] ) ? '📅 A más reciente' : '📅 B más reciente';
-                        if ( $this->isTextFile( $displayPath ) )$canDiff = true;
-                    }
-                } else {
-                    $status = 'identical';
-                }
-
-                if ( $status === 'identical' && $nameDiff ) {
-                    $status = 'diff_name';
-                    $statusLabel = '🔠 Nombre (Case)';
-                }
-
-            } elseif ( $inA ) {
-                $status = 'only_a';
-                $statusLabel = '➕ Solo en A';
-            } else {
-                $status = 'only_b';
-                $statusLabel = '➕ Solo en B';
-            }
-
-            if ( $status === 'identical' ) continue;
-
-            $result[] = [
-                'path' => $this->utf8Msg( $displayPath ),
-                'pathA' => $inA ? $this->utf8Msg( $itemA[ 'real' ] ) : '',
-                'pathB' => $inB ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
-                'status' => $status,
-                'statusLabel' => $statusLabel,
-                'canDiff' => $canDiff,
-                'pathB_Display' => ( $inB && isset( $nameDiff ) && $nameDiff ) ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
-                'sizeA' => $inA ? $this->formatSize( $itemA[ 'info' ][ 'size' ] ) : '-',
-                'dateA' => $inA ? date( 'Y-m-d H:i', $itemA[ 'info' ][ 'mtime' ] ) : '-',
-                'sizeB' => $inB ? $this->formatSize( $itemB[ 'info' ][ 'size' ] ) : '-',
-                'dateB' => $inB ? date( 'Y-m-d H:i', $itemB[ 'info' ][ 'mtime' ] ) : '-',
-            ];
+        foreach ( $pairs as $pair ) {
+            $row = $this->buildComparisonRow( $pair, $pathA, $pathB );
+            if ( $row !== null ) $result[] = $row;
         }
         echo json_encode( [ 'status' => 'success', 'data' => $result ] );
         exit;
     }
 
-
     /**
-     * Prepara un análisis paralelizable. La enumeración se ejecuta una sola vez y
-     * cada lote posterior puede procesarse en una petición PHP independiente.
+     * Empareja dos listas de archivos (rutaRelativa => ['mtime','size']) sin perder
+     * jamás una entrada por colisión de mayúsculas/minúsculas. Primero empareja por
+     * ruta exacta; lo que quede se intenta emparejar por ruta insensible a mayúsculas
+     * SOLO si la coincidencia es inequívoca (un único candidato de cada lado). Todo lo
+     * que no logre emparejarse de forma segura queda como "solo en A" / "solo en B",
+     * nunca se descarta ni se fusiona con otra entrada.
      */
-    private function prepareParallelScan() {
-        $pathA = $this->normalizePath( $_POST[ 'pathA' ] ?? '' );
-        $pathB = $this->normalizePath( $_POST[ 'pathB' ] ?? '' );
+    private function matchFileMaps( array $filesA, array $filesB ): array {
+        $remainingA = $filesA;
+        $remainingB = $filesB;
+        $pairs = [];
 
-        if ( !is_dir( $pathA ) ) throw new Exception( "La Ruta A no existe." );
-
-        $excludes = $this->getRequestExcludes();
-
-        clearstatcache();
-        $filesA = $this->getRecursiveFiles( $pathA, $excludes );
-        $filesB = is_dir( $pathB ) ? $this->getRecursiveFiles( $pathB, $excludes ) : [];
-
-        $mapA = [];
-        foreach ( $filesA as $relative => $info ) {
-            $mapA[ strtolower( trim( $relative ) ) ] = [ 'real' => $relative, 'info' => $info ];
-        }
-        $mapB = [];
-        foreach ( $filesB as $relative => $info ) {
-            $mapB[ strtolower( trim( $relative ) ) ] = [ 'real' => $relative, 'info' => $info ];
+        foreach ( $filesA as $rel => $infoA ) {
+            if ( array_key_exists( $rel, $remainingB ) ) {
+                $pairs[] = [ 'pathA' => $rel, 'pathB' => $rel, 'infoA' => $infoA, 'infoB' => $remainingB[ $rel ] ];
+                unset( $remainingA[ $rel ], $remainingB[ $rel ] );
+            }
         }
 
-        $allKeys = array_values( array_unique( array_merge( array_keys( $mapA ), array_keys( $mapB ) ) ) );
-        sort( $allKeys, SORT_STRING );
-
-        $jobDir = CONFIG_DIR . '/_scan_jobs';
-        if ( !is_dir( $jobDir ) && !mkdir( $jobDir, 0777, true ) && !is_dir( $jobDir ) ) {
-            throw new Exception( 'No se pudo crear el directorio temporal de análisis.' );
-        }
-        $this->cleanupExpiredScanJobs( $jobDir );
-
-        $jobId = bin2hex( random_bytes( 16 ) );
-        $jobFile = $jobDir . '/' . $jobId . '.json';
-        $payload = [
-            'createdAt' => time(),
-            'pathA' => $pathA,
-            'pathB' => $pathB,
-            'mapA' => $mapA,
-            'mapB' => $mapB,
-            'keys' => $allKeys,
-        ];
-
-        $encoded = json_encode( $payload, JSON_UNESCAPED_SLASHES );
-        if ( $encoded === false || file_put_contents( $jobFile, $encoded, LOCK_EX ) === false ) {
-            throw new Exception( 'No se pudo preparar el trabajo de análisis.' );
+        $ciIndexB = [];
+        foreach ( $remainingB as $rel => $info ) {
+            $key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $rel, 'UTF-8' ) : strtolower( $rel );
+            $ciIndexB[ $key ][] = $rel;
         }
 
-        echo json_encode( [
-            'status' => 'success',
-            'jobId' => $jobId,
-            'total' => count( $allKeys ),
-            'filesA' => count( $filesA ),
-            'filesB' => count( $filesB ),
-        ] );
-        exit;
+        foreach ( $remainingA as $rel => $infoA ) {
+            $key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $rel, 'UTF-8' ) : strtolower( $rel );
+            if ( isset( $ciIndexB[ $key ] ) && count( $ciIndexB[ $key ] ) === 1 ) {
+                $relB = $ciIndexB[ $key ][ 0 ];
+                if ( array_key_exists( $relB, $remainingB ) ) {
+                    $pairs[] = [ 'pathA' => $rel, 'pathB' => $relB, 'infoA' => $infoA, 'infoB' => $remainingB[ $relB ] ];
+                    unset( $remainingA[ $rel ], $remainingB[ $relB ] );
+                }
+            }
+        }
+
+        foreach ( $remainingA as $rel => $infoA ) {
+            $pairs[] = [ 'pathA' => $rel, 'pathB' => null, 'infoA' => $infoA, 'infoB' => null ];
+        }
+        foreach ( $remainingB as $rel => $infoB ) {
+            $pairs[] = [ 'pathA' => null, 'pathB' => $rel, 'infoA' => null, 'infoB' => $infoB ];
+        }
+
+        usort( $pairs, static function ( $x, $y ) {
+            return strnatcasecmp( $x[ 'pathA' ] ?? $x[ 'pathB' ], $y[ 'pathA' ] ?? $y[ 'pathB' ] );
+        } );
+
+        return $pairs;
     }
 
-    private function processParallelScanBatch() {
-        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
-        $offset = max( 0, intval( $_POST[ 'offset' ] ?? 0 ) );
-        $limit = min( 250, max( 1, intval( $_POST[ 'limit' ] ?? 50 ) ) );
-        $job = $this->loadParallelScanJob( $jobId );
-
-        $keys = array_slice( $job[ 'keys' ], $offset, $limit );
-        $result = [];
-        foreach ( $keys as $key ) {
-            $item = $this->compareScanEntry( $key, $job[ 'mapA' ], $job[ 'mapB' ], $job[ 'pathA' ], $job[ 'pathB' ] );
-            if ( $item !== null )$result[] = $item;
-        }
-
-        echo json_encode( [
-            'status' => 'success',
-            'data' => $result,
-            'processed' => count( $keys ),
-            'offset' => $offset,
-            'nextOffset' => $offset + count( $keys ),
-            'done' => ( $offset + count( $keys ) ) >= count( $job[ 'keys' ] ),
-        ] );
-        exit;
-    }
-
-    private function finishParallelScan() {
-        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
-        if ( $jobId !== '' )@unlink( CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json' );
-        echo json_encode( [ 'status' => 'success' ] );
-        exit;
-    }
-
-    private function loadParallelScanJob( $jobId ) {
-        if ( strlen( $jobId ) !== 32 ) throw new Exception( 'Identificador de análisis inválido.' );
-        $file = CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json';
-        if ( !is_file( $file ) ) throw new Exception( 'El trabajo de análisis expiró o no existe.' );
-        $job = json_decode( file_get_contents( $file ), true );
-        if ( !is_array( $job ) || !isset( $job[ 'keys' ], $job[ 'mapA' ], $job[ 'mapB' ] ) ) {
-            throw new Exception( 'Trabajo de análisis corrupto.' );
-        }
-        return $job;
-    }
-
-    private function cleanupExpiredScanJobs( $jobDir ) {
-        $expiration = time() - 3600;
-        foreach ( glob( $jobDir . '/*.json' ) ? : [] as $file ) {
-            if ( @filemtime( $file ) < $expiration )@unlink( $file );
-        }
-    }
-
-    private function compareScanEntry( $key, $mapA, $mapB, $pathA, $pathB ) {
-        $inA = isset( $mapA[ $key ] );
-        $inB = isset( $mapB[ $key ] );
-        $itemA = $inA ? $mapA[ $key ] : null;
-        $itemB = $inB ? $mapB[ $key ] : null;
-        $displayPath = $inA ? $itemA[ 'real' ] : $itemB[ 'real' ];
+    private function buildComparisonRow( array $pair, string $pathA, string $pathB ): ?array {
+        $relA = $pair[ 'pathA' ];
+        $relB = $pair[ 'pathB' ];
+        $infoA = $pair[ 'infoA' ];
+        $infoB = $pair[ 'infoB' ];
+        $inA = $relA !== null;
+        $inB = $relB !== null;
+        $displayPath = $inA ? $relA : $relB;
 
         $status = '';
         $statusLabel = '';
@@ -584,11 +752,9 @@ class FileSystemTool {
         $nameDiff = false;
 
         if ( $inA && $inB ) {
-            $infoA = $itemA[ 'info' ];
-            $infoB = $itemB[ 'info' ];
-            $realPathA = $pathA . '/' . $itemA[ 'real' ];
-            $realPathB = $pathB . '/' . $itemB[ 'real' ];
-            $nameDiff = ( $itemA[ 'real' ] !== $itemB[ 'real' ] );
+            $realPathA = $pathA . '/' . $relA;
+            $realPathB = $pathB . '/' . $relB;
+            $nameDiff = ( $relA !== $relB );
 
             if ( $infoA[ 'size' ] !== $infoB[ 'size' ] ) {
                 if ( $this->isTextFile( $displayPath ) && $this->textFilesAreIdentical( $realPathA, $realPathB ) ) {
@@ -626,17 +792,117 @@ class FileSystemTool {
 
         return [
             'path' => $this->utf8Msg( $displayPath ),
-            'pathA' => $inA ? $this->utf8Msg( $itemA[ 'real' ] ) : '',
-            'pathB' => $inB ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
+            'pathA' => $inA ? $this->utf8Msg( $relA ) : '',
+            'pathB' => $inB ? $this->utf8Msg( $relB ) : '',
             'status' => $status,
             'statusLabel' => $statusLabel,
             'canDiff' => $canDiff,
-            'pathB_Display' => ( $inB && $nameDiff ) ? $this->utf8Msg( $itemB[ 'real' ] ) : '',
-            'sizeA' => $inA ? $this->formatSize( $itemA[ 'info' ][ 'size' ] ) : '-',
-            'dateA' => $inA ? date( 'Y-m-d H:i', $itemA[ 'info' ][ 'mtime' ] ) : '-',
-            'sizeB' => $inB ? $this->formatSize( $itemB[ 'info' ][ 'size' ] ) : '-',
-            'dateB' => $inB ? date( 'Y-m-d H:i', $itemB[ 'info' ][ 'mtime' ] ) : '-',
+            'pathB_Display' => ( $inB && $nameDiff ) ? $this->utf8Msg( $relB ) : '',
+            'sizeA' => $inA ? $this->formatSize( $infoA[ 'size' ] ) : '-',
+            'dateA' => $inA ? date( 'Y-m-d H:i', $infoA[ 'mtime' ] ) : '-',
+            'sizeB' => $inB ? $this->formatSize( $infoB[ 'size' ] ) : '-',
+            'dateB' => $inB ? date( 'Y-m-d H:i', $infoB[ 'mtime' ] ) : '-',
         ];
+    }
+
+
+    /**
+     * Prepara un análisis paralelizable. La enumeración se ejecuta una sola vez y
+     * cada lote posterior puede procesarse en una petición PHP independiente.
+     */
+    private function prepareParallelScan() {
+        $pathA = $this->normalizePath( $_POST[ 'pathA' ] ?? '' );
+        $pathB = $this->normalizePath( $_POST[ 'pathB' ] ?? '' );
+        $this->assertPathAllowed( $pathA, 'La Ruta A' );
+        $this->assertPathAllowed( $pathB, 'La Ruta B' );
+
+        if ( !is_dir( $pathA ) ) throw new Exception( "La Ruta A no existe." );
+
+        $excludes = $this->getRequestExcludes();
+
+        clearstatcache();
+        $filesA = $this->getRecursiveFiles( $pathA, $excludes );
+        $filesB = is_dir( $pathB ) ? $this->getRecursiveFiles( $pathB, $excludes ) : [];
+
+        $pairs = $this->matchFileMaps( $filesA, $filesB );
+
+        $jobDir = CONFIG_DIR . '/_scan_jobs';
+        if ( !is_dir( $jobDir ) && !mkdir( $jobDir, 0777, true ) && !is_dir( $jobDir ) ) {
+            throw new Exception( 'No se pudo crear el directorio temporal de análisis.' );
+        }
+        $this->cleanupExpiredScanJobs( $jobDir );
+
+        $jobId = bin2hex( random_bytes( 16 ) );
+        $jobFile = $jobDir . '/' . $jobId . '.json';
+        $payload = [
+            'createdAt' => time(),
+            'pathA' => $pathA,
+            'pathB' => $pathB,
+            'pairs' => $pairs,
+        ];
+
+        $encoded = json_encode( $payload, JSON_UNESCAPED_SLASHES );
+        if ( $encoded === false || file_put_contents( $jobFile, $encoded, LOCK_EX ) === false ) {
+            throw new Exception( 'No se pudo preparar el trabajo de análisis.' );
+        }
+
+        echo json_encode( [
+            'status' => 'success',
+            'jobId' => $jobId,
+            'total' => count( $pairs ),
+            'filesA' => count( $filesA ),
+            'filesB' => count( $filesB ),
+        ] );
+        exit;
+    }
+
+    private function processParallelScanBatch() {
+        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
+        $offset = max( 0, intval( $_POST[ 'offset' ] ?? 0 ) );
+        $limit = min( 250, max( 1, intval( $_POST[ 'limit' ] ?? 50 ) ) );
+        $job = $this->loadParallelScanJob( $jobId );
+
+        $pairs = array_slice( $job[ 'pairs' ], $offset, $limit );
+        $result = [];
+        foreach ( $pairs as $pair ) {
+            $row = $this->buildComparisonRow( $pair, $job[ 'pathA' ], $job[ 'pathB' ] );
+            if ( $row !== null )$result[] = $row;
+        }
+
+        echo json_encode( [
+            'status' => 'success',
+            'data' => $result,
+            'processed' => count( $pairs ),
+            'offset' => $offset,
+            'nextOffset' => $offset + count( $pairs ),
+            'done' => ( $offset + count( $pairs ) ) >= count( $job[ 'pairs' ] ),
+        ] );
+        exit;
+    }
+
+    private function finishParallelScan() {
+        $jobId = preg_replace( '/[^a-f0-9]/', '', strtolower( $_POST[ 'jobId' ] ?? '' ) );
+        if ( $jobId !== '' )@unlink( CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json' );
+        echo json_encode( [ 'status' => 'success' ] );
+        exit;
+    }
+
+    private function loadParallelScanJob( $jobId ) {
+        if ( strlen( $jobId ) !== 32 ) throw new Exception( 'Identificador de análisis inválido.' );
+        $file = CONFIG_DIR . '/_scan_jobs/' . $jobId . '.json';
+        if ( !is_file( $file ) ) throw new Exception( 'El trabajo de análisis expiró o no existe.' );
+        $job = json_decode( file_get_contents( $file ), true );
+        if ( !is_array( $job ) || !isset( $job[ 'pairs' ], $job[ 'pathA' ], $job[ 'pathB' ] ) ) {
+            throw new Exception( 'Trabajo de análisis corrupto.' );
+        }
+        return $job;
+    }
+
+    private function cleanupExpiredScanJobs( $jobDir ) {
+        $expiration = time() - 3600;
+        foreach ( glob( $jobDir . '/*.json' ) ? : [] as $file ) {
+            if ( @filemtime( $file ) < $expiration )@unlink( $file );
+        }
     }
 
     // --- DIFF GENERATOR ---
@@ -653,6 +919,8 @@ class FileSystemTool {
         if ($baseDirA === '' || $baseDirB === '' || $relPathA === '' || $relPathB === '') {
             throw new Exception('Faltan rutas para generar la comparación.');
         }
+        $this->assertPathAllowed($baseDirA, 'La Ruta A');
+        $this->assertPathAllowed($baseDirB, 'La Ruta B');
 
         $fullPathA = $this->joinPath($baseDirA, $relPathA);
         $fullPathB = $this->joinPath($baseDirB, $relPathB);
@@ -834,11 +1102,14 @@ class FileSystemTool {
 
     // --- BACKUP MANAGER ---
     private function listBackups() {
-        $target = $_POST[ 'target' ];
-        $pathA = $this->normalizePath( $_POST[ 'pathA' ] );
-        $pathB = $this->normalizePath( $_POST[ 'pathB' ] );
+        $target = strtoupper( trim( (string)( $_POST[ 'target' ] ?? '' ) ) );
+        if ( !in_array( $target, [ 'A', 'B' ], true ) ) throw new Exception( 'Destino de respaldos inválido.' );
+
+        $pathA = $this->normalizePath( $_POST[ 'pathA' ] ?? '' );
+        $pathB = $this->normalizePath( $_POST[ 'pathB' ] ?? '' );
 
         $root = ( $target === 'A' ) ? $pathA : $pathB;
+        $this->assertPathAllowed( $root, "La Ruta {$target}" );
         $backupRoot = $root . '/RESPALDO';
 
         if ( !is_dir( $backupRoot ) ) {
@@ -882,6 +1153,7 @@ class FileSystemTool {
         if ($backupRelFile === '') throw new Exception('No se indicó el respaldo a restaurar.');
 
         $root = $target === 'A' ? $pathA : $pathB;
+        $this->assertPathAllowed($root, "La Ruta {$target}");
         if ($root === '' || !is_dir($root)) throw new Exception("La Ruta {$target} no existe.");
 
         $source = $this->joinPath($root . '/RESPALDO', $backupRelFile);
@@ -915,6 +1187,7 @@ class FileSystemTool {
         $pathB = $this->normalizePath($_POST['pathB'] ?? '');
         $days = max(0, min(36500, intval($_POST['days'] ?? 14)));
         $root = $target === 'A' ? $pathA : $pathB;
+        $this->assertPathAllowed($root, "La Ruta {$target}");
         $backupRoot = $root . '/RESPALDO';
 
         if (!is_dir($backupRoot)) throw new Exception("No existe carpeta de respaldos en {$target}.");
@@ -1197,6 +1470,8 @@ class FileSystemTool {
         $baseA = $this->normalizePath($_POST['pathA'] ?? '');
         $baseB = $this->normalizePath($_POST['pathB'] ?? '');
         if ($baseA === '' || $baseB === '') throw new Exception('Faltan las rutas A o B.');
+        $this->assertPathAllowed($baseA, 'La Ruta A');
+        $this->assertPathAllowed($baseB, 'La Ruta B');
         if (!is_dir($baseA)) throw new Exception('La Ruta A no existe.');
         if (!is_dir($baseB)) throw new Exception('La Ruta B no existe.');
 
@@ -1208,12 +1483,16 @@ class FileSystemTool {
         if ($direction === 'a_to_b') {
             $sourceRel = $relPathA !== '' ? $relPathA : $relPathB;
             $destRel = $sourceRel;
+            // Si B tiene el mismo archivo bajo otro nombre (solo mayúsculas/minúsculas
+            // distintas), hay que retirarlo tras la copia para no dejar dos copias vivas.
+            $staleDestRel = ($relPathB !== '' && $relPathB !== $destRel) ? $relPathB : null;
             $source = $this->joinPath($baseA, $sourceRel);
             $dest = $this->joinPath($baseB, $destRel);
             $destRoot = $baseB;
         } else {
             $sourceRel = $relPathB !== '' ? $relPathB : $relPathA;
             $destRel = $sourceRel;
+            $staleDestRel = ($relPathA !== '' && $relPathA !== $destRel) ? $relPathA : null;
             $source = $this->joinPath($baseB, $sourceRel);
             $dest = $this->joinPath($baseA, $destRel);
             $destRoot = $baseA;
@@ -1234,6 +1513,24 @@ class FileSystemTool {
             throw new Exception(($backupPath !== '' ? 'El respaldo quedó intacto. ' : '') . $e->getMessage(), 0, $e);
         }
 
+        // La copia principal ya se confirmó; ahora se retira de forma segura el
+        // archivo con el nombre viejo (respaldándolo primero) para que no quede
+        // duplicado junto al recién copiado.
+        $staleCaseCleaned = false;
+        if ($staleDestRel !== null) {
+            $staleDest = $this->joinPath($destRoot, $staleDestRel);
+            if (is_file($staleDest) && !is_link($staleDest) && !$this->pathsReferToSameFile($staleDest, $dest)) {
+                try {
+                    $this->createVerifiedBackup($staleDest, $destRoot, $staleDestRel);
+                    @unlink($staleDest);
+                    $staleCaseCleaned = true;
+                } catch (Throwable $e) {
+                    // No se aborta la respuesta: la copia principal ya es válida y verificada.
+                    // El archivo con el nombre viejo queda intacto para revisión manual.
+                }
+            }
+        }
+
         $this->sendJson([
             'status' => 'success',
             'message' => 'OK',
@@ -1241,6 +1538,7 @@ class FileSystemTool {
             'bytes' => $copyInfo['bytes'],
             'sha256' => $copyInfo['sha256'],
             'backupCreated' => $backupPath !== '',
+            'staleCaseCleaned' => $staleCaseCleaned,
         ]);
     }
 
@@ -1344,6 +1642,20 @@ if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' ) {
     $tool->handleRequest();
     exit;
 }
+
+// GET: exige configuración inicial y, luego, sesión autenticada antes de servir la app.
+if ( !FileSystemTool::isAuthConfigured() ) {
+    FileSystemTool::renderSetupPage();
+    exit;
+}
+if ( empty( $_SESSION[ 'sm_auth' ] ) ) {
+    FileSystemTool::renderLoginPage();
+    exit;
+}
+if ( empty( $_SESSION[ 'csrf' ] ) ) {
+    $_SESSION[ 'csrf' ] = bin2hex( random_bytes( 32 ) );
+}
+$GLOBALS[ 'CSRF_TOKEN' ] = $_SESSION[ 'csrf' ];
 ?>
 
 <!DOCTYPE html>
@@ -2370,6 +2682,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
     </div>
   </div>
 </div>
+<div id="securityModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="securityTitle">
+  <div class="modal-content" style="width:520px;">
+    <div class="modal-header">
+      <h3 id="securityTitle"><i class="fas fa-shield-halved" aria-hidden="true"></i> Seguridad</h3>
+      <button type="button" class="modal-close" onclick="$('#securityModal').hide()" aria-label="Cerrar seguridad">&times;</button>
+    </div>
+    <div class="modal-body" style="padding:15px;">
+      <label for="secAllowedRoots">Directorios permitidos (uno por línea)</label>
+      <textarea id="secAllowedRoots" style="width:100%;min-height:110px;font-family:ui-monospace,Consolas,monospace;font-size:.82rem;"></textarea>
+      <button onclick="saveAllowedRoots()" class="btn-block" type="button" style="margin-top:8px;"><i class="fas fa-save" aria-hidden="true"></i> Guardar directorios permitidos</button>
+      <hr style="margin:18px 0;opacity:.15;">
+      <label for="secCurrentPass">Contraseña actual</label>
+      <input type="password" id="secCurrentPass" autocomplete="current-password" style="width:100%;">
+      <label for="secNewPass">Nueva contraseña</label>
+      <input type="password" id="secNewPass" autocomplete="new-password" style="width:100%;">
+      <button onclick="changePassword()" class="btn-block secondary" type="button" style="margin-top:8px;"><i class="fas fa-key" aria-hidden="true"></i> Cambiar contraseña</button>
+    </div>
+  </div>
+</div>
 <header>
   <div class="app-title">
     <i class="fas fa-sync fa-lg" aria-hidden="true"></i>
@@ -2382,6 +2713,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
       <span>Monitor: <b id="lblMonitor">OFF</b></span>
     </button>
     <button onclick="openBackupManager()" class="secondary" type="button"><i class="fas fa-box-open" aria-hidden="true"></i> Ver Respaldos</button>
+    <button onclick="openSecurityModal()" class="secondary" type="button"><i class="fas fa-shield-halved" aria-hidden="true"></i> Seguridad</button>
+    <button onclick="doLogout()" class="secondary" type="button"><i class="fas fa-right-from-bracket" aria-hidden="true"></i> Salir</button>
   </div>
 </header>
 <div class="container">
@@ -2465,6 +2798,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   </div>
 </div>
 <script>
+let csrfToken = '<?= addslashes( $GLOBALS[ 'CSRF_TOKEN' ] ?? '' ) ?>';
 let allFiles = [], selected = new Set();
 let globalExcludes = [], profileExcludes = [];
 let sortKey = 'path', sortAsc = true;
@@ -2649,7 +2983,7 @@ function commitPendingExcludes() {
 
 function run(action, data, cb, silent = false, onError = null) {
     const notifId = silent ? null : showNotification('Procesando', `Ejecutando: ${action}...`, 'info', 0);
-    const payload = Object.assign({}, data || {}, { action });
+    const payload = Object.assign({}, data || {}, { action, csrf: csrfToken });
 
     return $.ajax({
         url: '',
@@ -2668,6 +3002,7 @@ function run(action, data, cb, silent = false, onError = null) {
         if (typeof cb === 'function') cb(res);
     }).fail(xhr => {
         if (notifId) closeNotification(notifId);
+        if (xhr.status === 401 || xhr.status === 403) { location.reload(); return; }
         const message = xhr.responseJSON?.message || xhr.responseText || 'Fallo de red o servidor.';
         if (typeof onError === 'function') onError(message, xhr.responseJSON || null);
         if (!silent) showNotification('Error', message, 'error');
@@ -2735,7 +3070,8 @@ function startScan(silent = false) {
             pathA,
             pathB,
             globalExcludes: JSON.stringify(globalExcludes),
-            profileExcludes: JSON.stringify(profileExcludes)
+            profileExcludes: JSON.stringify(profileExcludes),
+            csrf: csrfToken
         }
     });
     activeScan.requests.push(req);
@@ -2771,7 +3107,7 @@ function dispatchNextScanBatch(scanId) {
 
     const req = $.ajax({
         url:'', method:'POST', dataType:'json',
-        data:{ action:'scan_batch', jobId:scan.jobId, offset, limit:scan.batchSize }
+        data:{ action:'scan_batch', jobId:scan.jobId, offset, limit:scan.batchSize, csrf: csrfToken }
     });
     scan.requests.push(req);
 
@@ -2816,7 +3152,7 @@ function finishParallelScan(scanId) {
     }
 
     activeScan = null;
-    if (jobId) $.post('', {action:'scan_finish', jobId});
+    if (jobId) $.post('', {action:'scan_finish', jobId, csrf: csrfToken});
     setTimeout(() => { if (!activeScan) $('#scanLive').removeClass('active'); }, 1800);
 }
 
@@ -2833,7 +3169,7 @@ function cancelParallelScan(silent = false) {
     if (!scan) return;
     scan.cancelled = true;
     scan.requests.forEach(req => { try { req.abort(); } catch(e) {} });
-    if (scan.jobId) $.post('', {action:'scan_finish', jobId:scan.jobId});
+    if (scan.jobId) $.post('', {action:'scan_finish', jobId:scan.jobId, csrf: csrfToken});
     if (scan.notifId) closeNotification(scan.notifId);
     activeScan = null;
     $('#scanLive').removeClass('active');
@@ -2967,6 +3303,35 @@ function saveGlobalExcludes() {
     run('save_global_excludes', {excludes:JSON.stringify(globalExcludes)}, () => showNotification('Éxito', 'Exclusiones globales guardadas.', 'success'));
 }
 function loadGlobalExcludes() { run('load_global_excludes', {}, res => { globalExcludes = Array.isArray(res.data) ? res.data : []; renderTags('global'); }, true); }
+
+// --- SEGURIDAD ---
+function openSecurityModal() {
+    run('get_security_info', {}, res => {
+        $('#secAllowedRoots').val(Array.isArray(res.allowedRoots) ? res.allowedRoots.join('\n') : '');
+        $('#secCurrentPass, #secNewPass').val('');
+        $('#securityModal').show();
+    }, true);
+}
+
+function saveAllowedRoots() {
+    run('update_allowed_roots', { allowedRoots: $('#secAllowedRoots').val() }, () => {
+        showNotification('Seguridad', 'Directorios permitidos actualizados.', 'success', 3500);
+    });
+}
+
+function changePassword() {
+    const currentPassword = $('#secCurrentPass').val();
+    const newPassword = $('#secNewPass').val();
+    if (!currentPassword || !newPassword) { showNotification('Seguridad', 'Completa ambos campos de contraseña.', 'error'); return; }
+    run('change_password', { currentPassword, newPassword }, () => {
+        $('#secCurrentPass, #secNewPass').val('');
+        showNotification('Seguridad', 'Contraseña actualizada.', 'success', 3500);
+    });
+}
+
+function doLogout() {
+    run('logout', {}, () => location.reload(), true, () => location.reload());
+}
 function refreshProfiles() {
     run('list_profiles', {}, res => {
         const current = $('#configSelect').val();
